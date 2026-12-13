@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS dataset (
 CREATE TABLE IF NOT EXISTS jobs (
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL, progress REAL NOT NULL,
   detail TEXT, metrics TEXT, created_at REAL NOT NULL, finished_at REAL);
+CREATE TABLE IF NOT EXISTS model_requests (
+  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, provider TEXT NOT NULL, model TEXT,
+  note TEXT, status TEXT NOT NULL DEFAULT 'pending', admin_note TEXT,
+  created_at REAL NOT NULL, decided_at REAL);
 """
 
 

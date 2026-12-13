@@ -10,12 +10,23 @@ import httpx
 
 from .retrieval import terms
 
-DEFAULT_MODELS = {  # editable in the UI; check your provider's current model list
-    "openai": "gpt-5-mini",
-    "anthropic": "claude-sonnet-5-5",
-    "gemini": "gemini-3.5-flash",
-    "offline": "extractive",
-}
+# The model catalog the platform admin manages. Users pick from it; anything missing they
+# request from the admin. Model ids change often: the admin keeps this list current.
+DEFAULT_CATALOG = [
+    {"id": "offline", "label": "Offline demo (no key)", "kind": "offline", "needs_key": False,
+     "models": [{"id": "extractive", "label": "Extractive answers (demo)", "enabled": True}]},
+    {"id": "openai", "label": "OpenAI", "kind": "openai", "needs_key": True,
+     "models": [{"id": "gpt-5.1", "label": "GPT-5.1", "enabled": True},
+                {"id": "gpt-5-mini", "label": "GPT-5 mini", "enabled": True}]},
+    {"id": "anthropic", "label": "Anthropic Claude", "kind": "anthropic", "needs_key": True,
+     "models": [{"id": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5", "enabled": True},
+                {"id": "claude-haiku-5-5", "label": "Claude Haiku 5.5", "enabled": True},
+                {"id": "claude-opus-5-5", "label": "Claude Opus 5.5", "enabled": True}]},
+    {"id": "gemini", "label": "Google Gemini", "kind": "gemini", "needs_key": True,
+     "models": [{"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash", "enabled": True},
+                {"id": "gemini-2.5-pro", "label": "Gemini 2.5 Pro", "enabled": True}]},
+]
+KINDS = {"offline", "openai", "anthropic", "gemini", "openai_compatible"}
 
 
 class ProviderError(RuntimeError):
@@ -24,10 +35,11 @@ class ProviderError(RuntimeError):
 
 @dataclass
 class Provider:
-    name: str
+    name: str            # the provider *kind*: offline | openai | anthropic | gemini | openai_compatible
     model: str
     api_key: str = ""
     timeout: float = 60
+    base_url: str = ""   # only for openai_compatible (Groq, Mistral, Together, DeepSeek, Ollama, vLLM...)
 
     def complete(self, system: str, user: str, max_tokens: int = 600) -> str:
         if self.name == "offline":
@@ -37,6 +49,15 @@ class Provider:
                 r = httpx.post("https://api.openai.com/v1/chat/completions", timeout=self.timeout,
                                headers={"Authorization": f"Bearer {self.api_key}"},
                                json={"model": self.model, "max_completion_tokens": max_tokens,
+                                     "messages": [{"role": "system", "content": system},
+                                                  {"role": "user", "content": user}]})
+                r.raise_for_status()
+                return r.json()["choices"][0]["message"]["content"]
+            if self.name == "openai_compatible":
+                headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+                r = httpx.post(f"{self.base_url.rstrip('/')}/chat/completions", timeout=self.timeout,
+                               headers=headers,
+                               json={"model": self.model, "max_tokens": max_tokens,
                                      "messages": [{"role": "system", "content": system},
                                                   {"role": "user", "content": user}]})
                 r.raise_for_status()

@@ -5,6 +5,7 @@ services:
     environment:
       BIZBOT_SECRET: ${BIZBOT_SECRET:?set BIZBOT_SECRET (encrypts API keys at rest)}
       BIZBOT_ADMIN_TOKEN: ${BIZBOT_ADMIN_TOKEN:?set BIZBOT_ADMIN_TOKEN (dashboard login)}
+      BIZBOT_PLATFORM_TOKEN: ${BIZBOT_PLATFORM_TOKEN:?set BIZBOT_PLATFORM_TOKEN (model catalog admin)}
     volumes: [bizbot-data:/data]
 volumes:
   bizbot-data:

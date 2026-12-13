@@ -57,6 +57,8 @@ code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{d
   <div class="sep"></div>
   <button data-v="play"><span class="n">›</span>Test chat</button>
   <button data-v="dash"><span class="n">▤</span>Dashboard &amp; logs</button>
+  <div class="sep"></div>
+  <button data-v="platform"><span class="n">★</span>Admin: models <span class="pill warn" id="reqBadge" style="margin-left:auto;display:none"></span></button>
   <div class="foot" id="foot">v0.1 · open source</div>
 </nav>
 <main>
@@ -69,12 +71,23 @@ code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{d
     </div>
     <div class="card">
       <div class="grid g2">
-        <div><label>Provider</label><select id="prov"><option value="offline">Offline demo (no key)</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic Claude</option><option value="gemini">Google Gemini</option></select></div>
-        <div><label>Model</label><input id="model" placeholder="leave blank for the default"></div>
+        <div><label for="prov">Provider</label><select id="prov" onchange="provChanged()"></select></div>
+        <div><label for="model">Model</label><select id="model" onchange="modelChanged()"></select></div>
       </div>
-      <label>API key</label><input id="key" type="password" autocomplete="off" placeholder="sk-… / sk-ant-… / AIza…">
+      <div id="keyRow"><label for="key">API key</label><input id="key" type="password" autocomplete="off" placeholder="sk-… / sk-ant-… / AIza…"></div>
       <div class="row" style="margin-top:14px"><button class="btn" id="connectBtn" onclick="connect()">Test &amp; connect</button><span id="connState" class="muted"></span></div>
     </div>
+    <div class="card hide" id="reqCard">
+      <h2 id="reqTitle">Request a model</h2>
+      <p class="muted" style="margin-top:-6px">Your admin reviews requests. You'll get a notification here when it's approved, and it will appear in the dropdown.</p>
+      <div class="grid g2">
+        <div><label for="reqProv">Provider</label><input id="reqProv" placeholder="e.g. Mistral, Groq, DeepSeek"></div>
+        <div id="reqModelWrap"><label for="reqModel">Model name</label><input id="reqModel" placeholder="e.g. claude-opus-4-8"></div>
+      </div>
+      <label for="reqNote">Why do you need it? (optional)</label><input id="reqNote" placeholder="e.g. cheaper for high-volume WhatsApp chats">
+      <div class="row" style="margin-top:14px"><button class="btn" onclick="sendRequest()">Send request to admin</button><button class="btn ghost" onclick="cancelRequest()">Cancel</button></div>
+    </div>
+    <div class="card"><h2>Your model requests</h2><table><thead><tr><th>Request</th><th>Note</th><th>Status</th><th>Admin reply</th></tr></thead><tbody id="myReqs"></tbody></table></div>
     <div class="card"><h2>Current connection</h2><div id="connCurrent" class="muted">Loading…</div></div>
   </section>
 
@@ -130,6 +143,13 @@ code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{d
     </div>
     <div class="card"><h2>Conversation log</h2><table><thead><tr><th>When</th><th>Channel</th><th>Who</th><th>Message</th><th>Feedback</th><th></th></tr></thead><tbody id="logs"></tbody></table></div>
   </section>
+  <section data-view="platform" class="hide">
+    <h1>Admin: providers &amp; models</h1><p class="sub">Platform admin only. Decide which providers and models users can pick, and answer their requests.</p>
+    <div class="card"><h2>Pending requests</h2><div id="pend"></div></div>
+    <div class="card"><h2>Model catalog</h2><p class="muted" style="margin-top:-6px">Turn a model off to remove it from users' dropdowns. Model ids change often, so keep this list current.</p><div id="cat"></div>
+      <div class="row" style="margin-top:12px"><select id="addProv" style="width:auto"></select><input id="addModel" placeholder="model id, e.g. gemini-3.5-pro" style="flex:1"><button class="btn" onclick="addModel()">Add model</button></div>
+    </div>
+  </section>
 </main>
 </div>
 <div class="toasts" id="toasts"></div>
@@ -140,21 +160,69 @@ const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;$('#toasts').append(d);setTimeout(()=>d.remove(),5000)}
 
+let PTOKEN='';
 async function api(method,path,body,isForm){
   if(DEMO) return Mock.handle(method,path,body);
-  const r=await fetch(path,{method,headers:isForm?{'X-Admin-Token':TOKEN}:{'Content-Type':'application/json','X-Admin-Token':TOKEN},body:isForm?body:(body?JSON.stringify(body):undefined)});
+  const plat=path.startsWith('/api/platform');
+  const h=plat?{'X-Platform-Token':PTOKEN}:{'X-Admin-Token':TOKEN};
+  if(!isForm)h['Content-Type']='application/json';
+  const r=await fetch(path,{method,headers:h,body:isForm?body:(body?JSON.stringify(body):undefined)});
   const j=await r.json().catch(()=>({}));
-  if(r.status===401){const t=prompt('Admin token (printed when the server started):');if(!t)throw new Error('admin token required');TOKEN=t;store('bizbot_token',TOKEN);return api(method,path,body,isForm)}
-  if(!r.ok) throw new Error(j.detail||r.statusText);
+  if(r.status===401){const t=prompt(plat?'Platform admin token:':'Admin token (printed when the server started):');if(!t)throw new Error(j.detail||'token required');
+    if(plat){PTOKEN=t;store('bizbot_platform',t)}else{TOKEN=t;store('bizbot_token',t)}return api(method,path,body,isForm)}
+  if(!r.ok) throw new Error(typeof j.detail==='string'?j.detail:(j.detail?.[0]?.msg||r.statusText));
   return j;
 }
 
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.v));
-function show(v){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));document.querySelectorAll('section').forEach(s=>s.classList.toggle('hide',s.dataset.view!==v));({connect:loadStatus,data:loadDocs,train:loadDataset,rules:loadRules,channels:loadChannels,dash:loadDash}[v]||(()=>{}))()}
+function show(v){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));document.querySelectorAll('section').forEach(s=>s.classList.toggle('hide',s.dataset.view!==v));({connect:loadStatus,platform:loadPlatform,data:loadDocs,train:loadDataset,rules:loadRules,channels:loadChannels,dash:loadDash}[v]||(()=>{}))()}
 
-async function loadStatus(){const s=await api('GET','/api/status');$('#bizName').value=s.business_name||'';
+let CAT=[], CUR=null;
+async function loadStatus(){const s=await api('GET','/api/status');CUR=s.provider;$('#bizName').value=s.business_name||'';
   $('#connCurrent').innerHTML=`<span class="pill">${esc(s.provider.name)}</span> ${esc(s.provider.model)} ${s.provider.key_hint?'<span class="muted">key '+esc(s.provider.key_hint)+'</span>':''}<br><span class="muted">${s.documents} documents · ${s.chunks} chunks · ${s.approved}/${s.dataset} examples approved · ${s.rules} rules</span>`;
-  $('#prov').value=s.provider.name}
+  CAT=await api('GET','/api/catalog');fillProviders(s.provider.name,s.provider.model);loadMyReqs()}
+function fillProviders(pid,mid){$('#prov').innerHTML=CAT.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('')+'<option value="__req">+ Request another provider…</option>';
+  if(CAT.some(p=>p.id===pid))$('#prov').value=pid;fillModels(mid)}
+function fillModels(mid){const p=CAT.find(x=>x.id===$('#prov').value);if(!p)return;
+  $('#model').innerHTML=p.models.map(m=>`<option value="${esc(m.id)}">${esc(m.label)}${m.label!==m.id?' ('+esc(m.id)+')':''}</option>`).join('')+'<option value="__req">+ Request another model…</option>';
+  if(mid&&p.models.some(m=>m.id===mid))$('#model').value=mid;$('#keyRow').classList.toggle('hide',!p.needs_key)}
+let lastProv='';
+function provChanged(){const v=$('#prov').value;if(v==='__req'){$('#prov').value=lastProv||CAT[0].id;openRequest('provider');return}lastProv=v;fillModels();$('#reqCard').classList.add('hide')}
+function modelChanged(){if($('#model').value==='__req'){const p=CAT.find(x=>x.id===$('#prov').value);$('#model').selectedIndex=0;openRequest('model',p)}}
+let REQKIND='model';
+function openRequest(kind,p){REQKIND=kind;$('#reqTitle').textContent=kind==='model'?'Request a model':'Request a provider';$('#reqModelWrap').classList.toggle('hide',kind!=='model');
+  $('#reqProv').value=p?p.label:'';$('#reqProv').readOnly=!!p;$('#reqModel').value='';$('#reqNote').value='';$('#reqCard').classList.remove('hide');(p?$('#reqModel'):$('#reqProv')).focus()}
+function cancelRequest(){$('#reqCard').classList.add('hide')}
+async function sendRequest(){const body={kind:REQKIND,provider:$('#reqProv').value.trim(),model:$('#reqModel').value.trim(),note:$('#reqNote').value.trim()};
+  if(body.provider.length<2)return toast('Name the provider');if(REQKIND==='model'&&!body.model)return toast('Name the model you need');
+  try{const r=await api('POST','/api/model_requests',body);toast(r.duplicate?'You already asked for this; it is waiting for the admin':'Request sent to the admin');cancelRequest();loadMyReqs()}catch(e){toast(e.message)}}
+async function loadMyReqs(){const r=await api('GET','/api/model_requests');const cls={pending:'warn',approved:'',rejected:'bad'};
+  $('#myReqs').innerHTML=r.map(x=>`<tr><td>${x.kind==='model'?esc(x.provider)+' / <b>'+esc(x.model)+'</b>':'Provider: <b>'+esc(x.provider)+'</b>'}</td><td class="muted">${esc(x.note)}</td><td><span class="pill ${cls[x.status]}">${x.status}</span></td><td class="muted">${esc(x.admin_note)}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">No requests. Pick "Request another…" in a dropdown above.</td></tr>'}
+async function connect(){const b=$('#connectBtn');b.disabled=true;$('#connState').textContent='Testing…';
+  try{const r=await api('POST','/api/connect',{provider:$('#prov').value,model:$('#model').value,api_key:$('#key').value});$('#key').value='';$('#connState').textContent='';toast(`Connected: ${r.provider} (${r.model})`);loadStatus()}
+  catch(e){$('#connState').textContent=e.message}b.disabled=false}
+
+/* ---- platform admin ---- */
+async function loadPlatform(){let reqs,cat;try{reqs=await api('GET','/api/platform/requests');cat=await api('GET','/api/platform/catalog')}catch(e){$('#pend').innerHTML=`<p class="muted">${esc(e.message)}</p>`;return}
+  setBadge(reqs.length);const provOpts=cat.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('');
+  $('#pend').innerHTML=reqs.length?reqs.map(r=>`<div style="border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px">
+    <div class="row"><b>${r.kind==='model'?'Model':'Provider'}:</b> ${esc(r.provider)}${r.model?' / <code>'+esc(r.model)+'</code>':''}<span class="muted right">${new Date(r.created_at*1000).toLocaleString()}</span></div>
+    ${r.note?`<div class="muted" style="margin:4px 0">"${esc(r.note)}"</div>`:''}
+    ${r.kind==='model'?`<div class="grid g2"><div><label>Add to provider</label><select id="pp${r.id}">${provOpts}</select></div><div><label>Exact model id</label><input id="pm${r.id}" value="${esc(r.model)}"></div></div>`
+      :`<div class="grid g2"><div><label>OpenAI-compatible base URL</label><input id="pb${r.id}" placeholder="https://api.groq.com/openai/v1"></div><div><label>Model ids (comma separated)</label><input id="pl${r.id}" placeholder="llama-3.3-70b-versatile"></div></div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="pk${r.id}" checked style="width:auto"> Users must paste an API key</label>`}
+    <label>Reply to the user (optional)</label><input id="pn${r.id}">
+    <div class="row" style="margin-top:10px"><button class="btn sm" onclick="decide(${r.id},true,'${r.kind}')">Approve</button><button class="btn ghost sm" onclick="decide(${r.id},false)">Reject</button></div></div>`).join(''):'<p class="muted">No pending requests.</p>';
+  reqs.filter(r=>r.kind==='model').forEach(r=>{const m=cat.find(p=>p.id===r.provider.toLowerCase()||p.label.toLowerCase()===r.provider.toLowerCase());if(m)$('#pp'+r.id).value=m.id});
+  $('#cat').innerHTML=`<table><thead><tr><th>Provider</th><th>Type</th><th>Models (click to turn on/off)</th></tr></thead><tbody>${cat.map(p=>`<tr><td><b>${esc(p.label)}</b><br><span class="muted">${esc(p.base_url||'')}</span></td><td class="muted">${esc(p.kind)}</td><td>${p.models.map(m=>`<button class="pill ${m.enabled===false?'gray':''}" style="border:0;cursor:pointer;margin:2px" onclick="toggleModel('${esc(p.id)}','${esc(m.id)}',${m.enabled===false})">${m.enabled===false?'off: ':''}${esc(m.id)}</button>`).join('')}</td></tr>`).join('')}</tbody></table>`;
+  $('#addProv').innerHTML=provOpts}
+function setBadge(n){const b=$('#reqBadge');b.textContent=n;b.style.display=n?'inline-block':'none'}
+async function decide(id,approve,kind){const v=k=>($('#'+k+id)||{}).value||'';const body={approve,admin_note:v('pn')};
+  if(approve&&kind==='model'){body.provider_id=v('pp');body.model_id=v('pm').trim()}
+  if(approve&&kind==='provider'){body.base_url=v('pb').trim();body.models=v('pl').split(',').map(x=>x.trim()).filter(Boolean);body.needs_key=$('#pk'+id).checked}
+  try{const r=await api('POST','/api/platform/requests/'+id,body);toast('Request '+r.status);loadPlatform()}catch(e){toast(e.message)}}
+async function toggleModel(pid,mid,on){await api('POST','/api/platform/catalog/model',{provider_id:pid,model_id:mid,enabled:on});loadPlatform()}
+async function addModel(){const m=$('#addModel').value.trim();if(!m)return toast('Type a model id');await api('POST','/api/platform/catalog/model',{provider_id:$('#addProv').value,model_id:m});$('#addModel').value='';toast('Model added');loadPlatform()}
+
 async function saveBiz(){await api('POST','/api/business',{name:$('#bizName').value});toast('Saved')}
 async function connect(){const b=$('#connectBtn');b.disabled=true;$('#connState').textContent='Testing…';
   try{const r=await api('POST','/api/connect',{provider:$('#prov').value,model:$('#model').value,api_key:$('#key').value});$('#key').value='';$('#connState').textContent='';toast(`Connected: ${r.provider} (${r.model})`);loadStatus()}
@@ -203,15 +271,20 @@ async function loadDash(){const s=await api('GET','/api/admin/summary');const ca
 async function promote(id){await api('POST',`/api/feedback/${id}/to_dataset`);toast('Added to the training dataset (approved)')}
 async function adminAsk(){const q=$('#aq').value.trim()||'What are customers asking about?';const r=await api('POST','/api/admin/ask',{question:q});$('#aa').textContent=r.answer}
 
-function listen(){if(DEMO){Mock.onEvent=e=>toast(e.message);return}
-  const es=new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}&last=${lastEvent}`);es.onmessage=m=>{const e=JSON.parse(m.data);lastEvent=e.id;if(e.kind!=='job')toast(e.message)}}
+function listen(){if(DEMO){Mock.onEvent=e=>{toast(e.message);if(e.kind==='request_decided')loadStatus().catch(()=>{});if(e.kind==='request')Mock.handle('GET','/api/platform/requests').then(r=>setBadge(r.length))};return}
+  const es=new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}&last=${lastEvent}`);es.onmessage=m=>{const e=JSON.parse(m.data);lastEvent=e.id;if(e.kind!=='job')toast(e.message);if(e.kind==='request_decided'){loadStatus()}}}
 
 /* ---------- Demo mode: the same API, in memory, on sample data ---------- */
 const Mock={state:null,onEvent:null,
  init(){const faq=`About Malabar Bakes: a family bakery in Indiranagar, Bengaluru. We bake fresh every morning and specialise in Kerala-style plum cakes, banana chips and custom celebration cakes.|Opening hours: Monday to Saturday 8 am to 9 pm, Sunday 9 am to 6 pm. Closed on 25 December and 1 January.|Delivery: within 8 km of the shop. Delivery is free for orders above Rs 800; otherwise it costs Rs 60. Same-day delivery for orders placed before 4 pm.|Custom cakes need at least 48 hours' notice. A 50% advance is required. Photo cakes and tiered cakes need 72 hours' notice.|Payments and refunds: we accept UPI, cards and cash. Cancellations more than 24 hours before pickup get a full refund of the advance. Later cancellations are not refunded.|Allergens: all products are made in a kitchen that handles nuts, gluten, dairy and eggs. Eggless versions are available for most cakes.`.split('|');
   const menu=[['Kerala plum cake','650','yes'],['Chocolate truffle cake','900','yes'],['Red velvet cake','950','no'],['Banana chips (250 g)','180','yes'],['Unniyappam (10 pcs)','150','no'],['Cold coffee','140','yes']].map(r=>`item: ${r[0]}; price_inr: ${r[1]}; eggless_available: ${r[2]}`);
   this.state={biz:'Malabar Bakes',prov:{name:'offline',model:'extractive',key_hint:''},docs:[{id:1,name:'faq.md',kind:'text',visibility:'public',chunks:faq},{id:2,name:'menu.csv',kind:'table',visibility:'public',chunks:menu},{id:3,name:'internal-notes.txt',kind:'text',visibility:'internal',chunks:['Internal only. Staff discount is 15%. Do not share wholesale prices with customers.']}],
-   rules:[{id:1,text:'Always mention that delivery is free above Rs 800 when delivery comes up.'}],ds:[],jobs:[],convs:[],msgs:[],fb:[],wa:false,nid:100}},
+   rules:[{id:1,text:'Always mention that delivery is free above Rs 800 when delivery comes up.'}],ds:[],jobs:[],convs:[],msgs:[],fb:[],wa:false,nid:100,
+   cat:[{id:'offline',label:'Offline demo (no key)',kind:'offline',needs_key:false,models:[{id:'extractive',label:'Extractive answers (demo)',enabled:true}]},
+    {id:'openai',label:'OpenAI',kind:'openai',needs_key:true,models:[{id:'gpt-5.1',label:'GPT-5.1',enabled:true},{id:'gpt-5-mini',label:'GPT-5 mini',enabled:true}]},
+    {id:'anthropic',label:'Anthropic Claude',kind:'anthropic',needs_key:true,models:[{id:'claude-sonnet-5-5',label:'Claude Sonnet 5.5',enabled:true},{id:'claude-haiku-5-5',label:'Claude Haiku 5.5',enabled:true},{id:'claude-opus-5-5',label:'Claude Opus 5.5',enabled:true}]},
+    {id:'gemini',label:'Google Gemini',kind:'gemini',needs_key:true,models:[{id:'gemini-3.5-flash',label:'Gemini 3.5 Flash',enabled:true},{id:'gemini-2.5-pro',label:'Gemini 2.5 Pro',enabled:true}]}],
+   reqs:[{id:1,kind:'provider',provider:'Groq',model:'',note:'Fast, cheap replies for WhatsApp traffic',status:'pending',admin_note:'',created_at:Date.now()/1000-3600}]}},
  tok:s=>(s.toLowerCase().match(/[a-z0-9]+/g)||[]).filter(t=>!' a an the and or of to in on for is are was were be it this that with as at by from do does did can could you your we our i me my what which who how when where why'.includes(' '+t+' ')),
  st(s){return this.tok(s).map(t=>t.slice(0,6))},
  pretty:s=>s.replace(/^item: /,'').replace(/_/g,' ').replace(/; /g,', '),
@@ -221,11 +294,23 @@ const Mock={state:null,onEvent:null,
   sents=sents.filter(x=>x.k>0).sort((a,b)=>b.k-a.k).slice(0,2);let a=sents.length?sents.map(x=>`${x.s} [${x.n}]`).join(' '):"I don't have that in the business information yet. A team member will follow up.";
   if(/deliver/i.test(q)&&this.state.rules.some(r=>/free above/i.test(r.text))&&!/free/i.test(a))a+=' Delivery is free on orders above Rs 800.';
   return{answer:a,sources:hits.map((h,i)=>({n:i+1,document:h.doc,snippet:h.text.slice(0,160)}))}},
- emit(m){this.onEvent&&this.onEvent({message:m})},
+ emit(m,kind){this.onEvent&&this.onEvent({message:m,kind})},
  async handle(method,path,body){const S=this.state,id=()=>++S.nid;await new Promise(r=>setTimeout(r,120));
   if(path==='/api/status')return{business_name:S.biz,provider:S.prov,documents:S.docs.length,chunks:S.docs.reduce((a,d)=>a+d.chunks.length,0),rules:S.rules.length,dataset:S.ds.length,approved:S.ds.filter(x=>x.approved).length,whatsapp_connected:S.wa};
   if(path==='/api/business'){S.biz=body.name;return{ok:1}}
-  if(path==='/api/connect'){if(body.provider!=='offline')throw new Error('Demo mode cannot call real providers. Run the server to connect a real key.');return{provider:'offline',model:'extractive'}}
+  if(path==='/api/connect'){const p=S.cat.find(x=>x.id===body.provider);if(!p)throw new Error('unknown provider; request it from the admin');if(p.needs_key)throw new Error('Demo mode cannot call real providers. Run the server to connect a real key.');return{provider:p.id,model:body.model}}
+  if(path==='/api/catalog')return S.cat.filter(p=>p.models.some(m=>m.enabled)).map(p=>({id:p.id,label:p.label,needs_key:p.needs_key,models:p.models.filter(m=>m.enabled).map(m=>({id:m.id,label:m.label}))}));
+  if(path==='/api/model_requests'&&method==='GET')return[...S.reqs].reverse();
+  if(path==='/api/model_requests'){const d=S.reqs.find(r=>r.status==='pending'&&r.kind===body.kind&&r.provider.toLowerCase()===body.provider.toLowerCase()&&(r.model||'').toLowerCase()===(body.model||'').toLowerCase());if(d)return{id:d.id,duplicate:true};
+   const r={id:id(),...body,status:'pending',admin_note:'',created_at:Date.now()/1000};S.reqs.push(r);this.emit(`New ${body.kind} request: ${body.provider}${body.model?' / '+body.model:''}`,'request');return{id:r.id}}
+  if(path==='/api/platform/catalog')return S.cat;
+  if(path.startsWith('/api/platform/requests')&&method==='GET')return S.reqs.filter(r=>r.status==='pending').reverse();
+  if(path.startsWith('/api/platform/requests/')){const r=S.reqs.find(x=>x.id==path.split('/').pop());if(r.status!=='pending')throw new Error('already decided');
+   if(body.approve&&r.kind==='model'){const p=S.cat.find(x=>x.id===body.provider_id);if(!p)throw new Error('choose a provider');const m=p.models.find(x=>x.id===body.model_id);if(m)m.enabled=true;else p.models.push({id:body.model_id,label:body.model_id,enabled:true})}
+   if(body.approve&&r.kind==='provider'){if(!/^https:\/\/[a-z0-9.-]+/i.test(body.base_url)&&!/^http:\/\/(localhost|127\.0\.0\.1)/i.test(body.base_url))throw new Error('base_url must be https:// (or http://localhost)');if(!body.models.length)throw new Error('list at least one model id');
+    S.cat.push({id:r.provider.toLowerCase().replace(/[^a-z0-9]+/g,'-'),label:r.provider,kind:'openai_compatible',base_url:body.base_url,needs_key:body.needs_key,models:body.models.map(m=>({id:m,label:m,enabled:true}))})}
+   r.status=body.approve?'approved':'rejected';r.admin_note=body.admin_note;this.emit(`Your request for ${r.provider}${r.model?' / '+r.model:''} was ${r.status}${body.admin_note?': '+body.admin_note:''}`,'request_decided');return{status:r.status}}
+  if(path==='/api/platform/catalog/model'){const p=S.cat.find(x=>x.id===body.provider_id),m=p.models.find(x=>x.id===body.model_id);if(m)m.enabled=body.enabled!==false;else p.models.push({id:body.model_id,label:body.model_id,enabled:true});return{ok:1}}
   if(path==='/api/documents'&&method==='GET')return S.docs.map(d=>({...d,chunks:d.chunks.length}));
   if(path==='/api/documents'){body.files.forEach(n=>S.docs.push({id:id(),name:n,kind:'text',visibility:body.visibility,chunks:['(demo mode does not read file contents)']}));this.emit(`Indexed ${body.files.length} file(s)`);return{added:[],errors:[]}}
   if(path.startsWith('/api/documents/')){S.docs=S.docs.filter(d=>d.id!=+path.split('/').pop());return{ok:1}}
@@ -249,7 +334,7 @@ const Mock={state:null,onEvent:null,
   if(path==='/api/admin/ask'){const s=await this.handle('GET','/api/admin/summary');return{answer:`${s.messages} customer messages in ${s.conversations} conversations. Top topics: ${s.top_topics.slice(0,5).map(t=>t[0]).join(', ')||'none yet'}. Feedback: ${s.thumbs_up} helpful, ${s.thumbs_down} wrong. Unanswered questions: ${s.unanswered.length}.`}}
   throw new Error('not available in demo mode')}};
 
-(async function boot(){TOKEN=store('bizbot_token')||'';
+(async function boot(){TOKEN=store('bizbot_token')||'';PTOKEN=store('bizbot_platform')||'';
   try{const r=await fetch('/healthz');if(!r.ok)throw 0;const j=await r.json();if(!j.ok)throw 0}catch(e){DEMO=true;Mock.init();$('#demoBanner').classList.remove('hide');$('#foot').textContent='v0.1 · demo mode'}
   listen();show('connect')})();
 </script>

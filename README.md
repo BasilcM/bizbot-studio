@@ -10,12 +10,23 @@ A no-code business chatbot builder you run yourself. Paste an API key from the m
 
 | Step | What happens |
 |---|---|
-| 1. Connect model | Pick OpenAI, Anthropic Claude, Google Gemini, or the offline demo. The key is tested, encrypted at rest and never sent back to the browser. |
+| 1. Connect model | Pick a provider and model from dropdowns the platform admin controls (OpenAI, Anthropic Claude, Google Gemini, any OpenAI-compatible API, or the offline demo). The key is tested, encrypted at rest and never sent back to the browser. Missing a model or provider? Choose **Request another…** in either dropdown. |
 | 2. Upload data | PDF, Word, Excel, CSV, text or Markdown. Table rows keep their column names, so "650" stays "price: 650". Files can be marked **public** or **internal** (staff only). |
 | 3. Dataset & training | The model reads your data and writes customer-style questions with answers. You approve them, then start a training job. A notification appears when it finishes. |
 | 4. Rules & memory | Plain-language rules ("always mention free delivery above Rs 800"). They apply from the next message, with no retraining. |
 | 5. Channels | A one-line website widget, and WhatsApp Business (Cloud API webhook with signature checks). |
 | Dashboard | Conversations, response time, helpful/wrong feedback, questions it couldn't answer, top topics, a full log, and "ask about your bot" for high-level questions. |
+
+## Models and providers: admin-managed, user-requested
+
+- The **platform admin** (separate `BIZBOT_PLATFORM_TOKEN`) owns the model catalog: which providers exist, which models are on, and how to reach them. The **Admin: models** page lists pending requests and the catalog.
+- Users pick only from enabled models. Choosing **Request another model…** or **Request another provider…** sends a request with a note. Duplicates are merged.
+- **Approving a model** adds it to the chosen provider; the admin can correct the exact model id first.
+- **Approving a provider** adds it as an *OpenAI-compatible* endpoint (Groq, Mistral, Together, DeepSeek, OpenRouter, a local Ollama or vLLM, and so on). The admin enters the base URL and model ids.
+- The user gets a live notification, and the new option appears in their dropdown.
+- Base URLs are only ever set by the admin and must be `https://` (or `http://localhost` for a local model server). Users can't make the server call arbitrary hosts.
+
+![Admin: models](docs/admin-models.png)
 
 ## How the bot "learns" (and why it's built this way)
 
@@ -42,12 +53,13 @@ Without `BIZBOT_TRAINER=lora`, training jobs still export the approved dataset a
 ```bash
 pip install -r requirements.txt
 export BIZBOT_SECRET=$(openssl rand -hex 32)      # encrypts API keys and tokens at rest
-export BIZBOT_ADMIN_TOKEN=$(openssl rand -hex 16) # dashboard login
+export BIZBOT_ADMIN_TOKEN=$(openssl rand -hex 16) # dashboard login (business owner)
+export BIZBOT_PLATFORM_TOKEN=$(openssl rand -hex 16) # platform admin: model catalog + requests
 uvicorn bizbot.app:app --port 8000
 # open http://localhost:8000, paste the admin token, upload samples/*
 ```
 
-Or with Docker: `docker compose up --build` (set the same two variables first).
+Or with Docker: `docker compose up --build` (set the same variables first).
 
 Opening `web/index.html` directly, without the server, starts **demo mode**: the whole UI runs in the browser on sample bakery data and sends nothing anywhere.
 
@@ -81,7 +93,7 @@ Every inbound webhook's `X-Hub-Signature-256` is checked against the app secret.
 bizbot/app.py        API routes, auth, channels, dashboard data
 bizbot/ingest.py     PDF/Word/Excel/CSV/text parsing and chunking
 bizbot/retrieval.py  BM25 keyword search (swap for pgvector + embeddings at scale)
-bizbot/providers.py  OpenAI / Anthropic / Gemini over HTTPS, plus offline demo
+bizbot/providers.py  model catalog; OpenAI / Anthropic / Gemini / OpenAI-compatible over HTTPS; offline demo
 bizbot/chat.py       rules + retrieved context -> answer with sources
 bizbot/dataset.py    question/answer generation and JSONL export
 bizbot/jobs.py       background training jobs and live notifications

@@ -16,6 +16,7 @@ H = {"X-Admin-Token": "test-admin"}
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("BIZBOT_SECRET", "test-secret")
     monkeypatch.setenv("BIZBOT_ADMIN_TOKEN", "test-admin")
+    monkeypatch.setenv("BIZBOT_PLATFORM_TOKEN", "test-platform")
     monkeypatch.setenv("BIZBOT_NO_AUTOAPP", "1")
     from bizbot.app import create_app
     c = TestClient(create_app(str(tmp_path)))
@@ -132,3 +133,80 @@ def test_parsers(tmp_path):
     assert kind == "table" and "item: Tea; price: 30" in blocks[0]
     d = docx.Document(); d.add_paragraph("Hello from Word"); b = io.BytesIO(); d.save(b)
     assert "Hello from Word" in ingest.parse("a.docx", b.getvalue())[1][0]
+
+
+P = {"X-Platform-Token": "test-platform"}
+
+
+def test_catalog_drives_dropdowns(client):
+    cat = client.get("/api/catalog", headers=H).json()
+    ids = [p["id"] for p in cat]
+    assert ids[:4] == ["offline", "openai", "anthropic", "gemini"]
+    assert all("base_url" not in p and "kind" not in p for p in cat)  # internals stay server-side
+    # a model that isn't in the catalog can't be connected
+    r = client.post("/api/connect", headers=H, json={"provider": "openai", "model": "my-secret-model", "api_key": "x"})
+    assert r.status_code == 400 and "request it" in r.json()["detail"]
+    assert client.post("/api/connect", headers=H, json={"provider": "acme"}).status_code == 400
+
+
+def test_platform_routes_need_platform_token(client):
+    assert client.get("/api/platform/requests", headers=H).status_code == 401  # workspace token is not enough
+    assert client.get("/api/platform/requests", headers=P).status_code == 200
+
+
+def test_model_request_approved_appears_in_dropdown(client):
+    rid = client.post("/api/model_requests", headers=H, json={
+        "kind": "model", "provider": "Anthropic Claude", "model": "claude-opus-4-8", "note": "better reasoning"}).json()["id"]
+    # same request again is de-duplicated
+    assert client.post("/api/model_requests", headers=H, json={
+        "kind": "model", "provider": "anthropic claude", "model": "CLAUDE-OPUS-4-8"}).json()["duplicate"]
+    pending = client.get("/api/platform/requests", headers=P).json()
+    assert [r["id"] for r in pending] == [rid]
+    assert client.post(f"/api/platform/requests/{rid}", headers=P, json={"approve": True}).json()["status"] == "approved"
+    models = {p["id"]: [m["id"] for m in p["models"]] for p in client.get("/api/catalog", headers=H).json()}
+    assert "claude-opus-4-8" in models["anthropic"]
+    mine = client.get("/api/model_requests", headers=H).json()
+    assert mine[0]["status"] == "approved"
+    assert client.post(f"/api/platform/requests/{rid}", headers=P, json={"approve": True}).status_code == 409
+
+
+def test_provider_request_becomes_openai_compatible(client):
+    rid = client.post("/api/model_requests", headers=H, json={
+        "kind": "provider", "provider": "Groq", "note": "fast and cheap"}).json()["id"]
+    bad = client.post(f"/api/platform/requests/{rid}", headers=P, json={
+        "approve": True, "base_url": "http://169.254.169.254/latest", "models": ["llama-3.3-70b"]})
+    assert bad.status_code == 400  # no arbitrary hosts: blocks SSRF to cloud metadata
+    ok = client.post(f"/api/platform/requests/{rid}", headers=P, json={
+        "approve": True, "base_url": "https://api.groq.com/openai/v1", "models": ["llama-3.3-70b-versatile"]})
+    assert ok.status_code == 200
+    groq = next(p for p in client.get("/api/catalog", headers=H).json() if p["id"] == "groq")
+    assert groq["models"][0]["id"] == "llama-3.3-70b-versatile"
+    full = next(p for p in client.get("/api/platform/catalog", headers=P).json() if p["id"] == "groq")
+    assert full["kind"] == "openai_compatible" and full["base_url"].endswith("/v1")
+
+
+def test_rejected_request_and_disabled_model(client):
+    rid = client.post("/api/model_requests", headers=H, json={"kind": "model", "provider": "OpenAI",
+                                                               "model": "gpt-9"}).json()["id"]
+    client.post(f"/api/platform/requests/{rid}", headers=P, json={"approve": False, "admin_note": "not released"})
+    assert client.get("/api/model_requests", headers=H).json()[0]["admin_note"] == "not released"
+    client.post("/api/platform/catalog/model", headers=P, json={"provider_id": "openai", "model_id": "gpt-5.1",
+                                                                 "enabled": False})
+    openai = next(p for p in client.get("/api/catalog", headers=H).json() if p["id"] == "openai")
+    assert "gpt-5.1" not in [m["id"] for m in openai["models"]]
+
+
+def test_openai_compatible_provider_call(monkeypatch):
+    from bizbot.providers import Provider
+    seen = {}
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"choices": [{"message": {"content": "hi"}}]}
+
+    def fake_post(url, **kw):
+        seen["url"], seen["auth"] = url, kw["headers"].get("Authorization")
+        return R()
+    monkeypatch.setattr("bizbot.providers.httpx.post", fake_post)
+    out = Provider("openai_compatible", "m", "k", base_url="https://api.example.com/v1/").complete("s", "u")
+    assert out == "hi" and seen["url"] == "https://api.example.com/v1/chat/completions" and seen["auth"] == "Bearer k"

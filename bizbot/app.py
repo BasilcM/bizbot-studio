@@ -23,7 +23,7 @@ from .chat import SYSTEM, answer
 from .crypto import Vault, mask
 from .dataset import generate
 from .jobs import Events, start_training
-from .providers import DEFAULT_MODELS, Provider, ProviderError
+from .providers import DEFAULT_CATALOG, KINDS, Provider, ProviderError
 from .retrieval import tokens
 from .store import Store
 
@@ -36,6 +36,11 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     store = Store(str(Path(data_dir) / "bizbot.db"))
     vault = Vault(os.environ.get("BIZBOT_SECRET") or store.get("_secret") or _first_secret(store))
     admin_token = os.environ.get("BIZBOT_ADMIN_TOKEN") or store.get("_admin_token") or _first_admin(store)
+    # Platform admin: manages which providers/models users can pick, and decides requests.
+    platform_token = (os.environ.get("BIZBOT_PLATFORM_TOKEN") or store.get("_platform_token")
+                      or _first_token(store, "_platform_token", "Platform admin token"))
+    if store.get("catalog") is None:
+        store.set("catalog", DEFAULT_CATALOG)
     events = Events()
     public_hits: dict[str, list[float]] = defaultdict(list)
 
@@ -46,10 +51,21 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         if not secrets.compare_digest(x_admin_token, admin_token):
             raise HTTPException(401, "admin token required")
 
+    def platform(x_platform_token: str = Header(default="")):
+        if not secrets.compare_digest(x_platform_token, platform_token):
+            raise HTTPException(401, "platform admin token required")
+
+    def catalog() -> list[dict]:
+        return store.get("catalog", DEFAULT_CATALOG)
+
+    def find_provider(pid: str) -> dict | None:
+        return next((p for p in catalog() if p["id"] == pid), None)
+
     def provider() -> Provider:
         cfg = store.get("provider", {"name": "offline", "model": "extractive", "key": ""})
+        entry = find_provider(cfg["name"]) or {"kind": "offline", "base_url": ""}
         key = vault.open(cfg["key"]) if cfg.get("key") else ""
-        return Provider(cfg["name"], cfg["model"], key or "")
+        return Provider(entry["kind"], cfg["model"], key or "", base_url=entry.get("base_url", ""))
 
     # ------------------------------------------------------------------ pages
     @app.get("/")
@@ -74,16 +90,22 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         return {"ok": True}
 
     class Connect(BaseModel):
-        provider: Literal["openai", "anthropic", "gemini", "offline"]
+        provider: str = Field(max_length=40)
         model: str = Field(default="", max_length=100)
         api_key: str = Field(default="", max_length=400)
 
     @app.post("/api/connect", dependencies=[Depends(admin)])
     def connect(c: Connect):
-        model = c.model or DEFAULT_MODELS[c.provider]
-        if c.provider != "offline" and not c.api_key:
+        entry = find_provider(c.provider)
+        if not entry:
+            raise HTTPException(400, "unknown provider; request it from the admin")
+        enabled = [m["id"] for m in entry["models"] if m.get("enabled", True)]
+        model = c.model or (enabled[0] if enabled else "")
+        if model not in enabled:
+            raise HTTPException(400, f"model {model!r} isn't enabled for {entry['label']}; request it from the admin")
+        if entry.get("needs_key", True) and not c.api_key:
             raise HTTPException(400, "API key required for this provider")
-        p = Provider(c.provider, model, c.api_key, timeout=30)
+        p = Provider(entry["kind"], model, c.api_key, timeout=30, base_url=entry.get("base_url", ""))
         try:  # prove the key works before saving it
             p.complete("Reply with the single word OK.", "ping", max_tokens=16)
         except ProviderError as e:
@@ -104,6 +126,129 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 "documents": count("documents"), "chunks": count("chunks"), "rules": count("memory"),
                 "dataset": count("dataset"), "approved": count("dataset", "approved=1"),
                 "whatsapp_connected": bool(wa.get("phone_number_id"))}
+
+    # ------------------------------------------------------------------ model catalog + requests
+    @app.get("/api/catalog", dependencies=[Depends(admin)])
+    def get_catalog():
+        """What the user's dropdowns show: enabled models only, no URLs or internals."""
+        return [{"id": p["id"], "label": p["label"], "needs_key": p.get("needs_key", True),
+                 "models": [{"id": m["id"], "label": m.get("label", m["id"])}
+                            for m in p["models"] if m.get("enabled", True)]}
+                for p in catalog() if any(m.get("enabled", True) for m in p["models"])]
+
+    class ModelRequest(BaseModel):
+        kind: Literal["model", "provider"]
+        provider: str = Field(min_length=2, max_length=60)
+        model: str = Field(default="", max_length=100)
+        note: str = Field(default="", max_length=500)
+
+    @app.post("/api/model_requests", dependencies=[Depends(admin)])
+    def request_model(r: ModelRequest):
+        if r.kind == "model" and not r.model.strip():
+            raise HTTPException(400, "say which model you need")
+        dup = store.one("SELECT id FROM model_requests WHERE status='pending' AND kind=? AND lower(provider)=lower(?) "
+                        "AND lower(coalesce(model,''))=lower(?)", (r.kind, r.provider.strip(), r.model.strip()))
+        if dup:
+            return {"id": dup["id"], "duplicate": True}
+        rid = store.exec("INSERT INTO model_requests(kind,provider,model,note,created_at) VALUES(?,?,?,?,?)",
+                         (r.kind, r.provider.strip(), r.model.strip(), r.note.strip(), store.now()))
+        what = f"{r.provider} / {r.model}" if r.model else r.provider
+        events.emit("request", f"New {r.kind} request: {what}", request_id=rid)
+        return {"id": rid}
+
+    @app.get("/api/model_requests", dependencies=[Depends(admin)])
+    def my_requests():
+        return store.rows("SELECT id,kind,provider,model,note,status,admin_note,created_at,decided_at "
+                          "FROM model_requests ORDER BY id DESC LIMIT 50")
+
+    @app.get("/api/platform/catalog", dependencies=[Depends(platform)])
+    def platform_catalog():
+        return catalog()
+
+    @app.get("/api/platform/requests", dependencies=[Depends(platform)])
+    def platform_requests(status: str = "pending"):
+        return store.rows("SELECT * FROM model_requests WHERE status=? OR ?='all' ORDER BY id DESC", (status, status))
+
+    def _check_base_url(url: str) -> str:
+        # The admin sets this, never the end user: a user-chosen URL would let anyone make the
+        # server call arbitrary hosts (SSRF). Plain http is only allowed for a local model server.
+        if not re.match(r"^https://[a-z0-9.-]+(:\d+)?(/[\w./-]*)?$", url, re.I) and \
+           not re.match(r"^http://(localhost|127\.0\.0\.1|host\.docker\.internal)(:\d+)?(/[\w./-]*)?$", url, re.I):
+            raise HTTPException(400, "base_url must be https:// (or http://localhost for a local model server)")
+        return url.rstrip("/")
+
+    def _slug(text: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "provider"
+
+    class Decision(BaseModel):
+        approve: bool
+        admin_note: str = Field(default="", max_length=500)
+        # for provider requests: how to reach it (OpenAI-compatible endpoint)
+        base_url: str = Field(default="", max_length=300)
+        needs_key: bool = True
+        models: list[str] = Field(default_factory=list, max_length=20)
+        # for model requests: final model id (admin may correct the spelling) and which provider
+        model_id: str = Field(default="", max_length=100)
+        provider_id: str = Field(default="", max_length=40)
+
+    @app.post("/api/platform/requests/{rid}", dependencies=[Depends(platform)])
+    def decide(rid: int, d: Decision):
+        req = store.one("SELECT * FROM model_requests WHERE id=?", (rid,))
+        if not req:
+            raise HTTPException(404, "request not found")
+        if req["status"] != "pending":
+            raise HTTPException(409, f"request already {req['status']}")
+        cat = catalog()
+        if d.approve and req["kind"] == "model":
+            pid = d.provider_id or next((p["id"] for p in cat if p["id"] == req["provider"].lower()
+                                         or p["label"].lower() == req["provider"].lower()), "")
+            entry = next((p for p in cat if p["id"] == pid), None)
+            if not entry:
+                raise HTTPException(400, "choose which provider this model belongs to (provider_id)")
+            mid = (d.model_id or req["model"]).strip()
+            existing = next((m for m in entry["models"] if m["id"] == mid), None)
+            if existing:
+                existing["enabled"] = True
+            else:
+                entry["models"].append({"id": mid, "label": mid, "enabled": True})
+        elif d.approve:  # new provider, reached through an OpenAI-compatible API
+            if not d.models:
+                raise HTTPException(400, "list at least one model id for the new provider")
+            pid = _slug(req["provider"])
+            if any(p["id"] == pid for p in cat):
+                raise HTTPException(409, f"provider {pid!r} already exists")
+            cat.append({"id": pid, "label": req["provider"], "kind": "openai_compatible",
+                        "base_url": _check_base_url(d.base_url), "needs_key": d.needs_key,
+                        "models": [{"id": m.strip(), "label": m.strip(), "enabled": True}
+                                   for m in d.models if m.strip()]})
+        store.set("catalog", cat)
+        status = "approved" if d.approve else "rejected"
+        store.exec("UPDATE model_requests SET status=?, admin_note=?, decided_at=? WHERE id=?",
+                   (status, d.admin_note, store.now(), rid))
+        what = f"{req['provider']} / {req['model']}" if req["model"] else req["provider"]
+        events.emit("request_decided", f"Your request for {what} was {status}"
+                    + (f": {d.admin_note}" if d.admin_note else ""), request_id=rid, status=status)
+        return {"ok": True, "status": status}
+
+    class CatalogModel(BaseModel):
+        provider_id: str = Field(max_length=40)
+        model_id: str = Field(min_length=1, max_length=100)
+        label: str = Field(default="", max_length=100)
+        enabled: bool = True
+
+    @app.post("/api/platform/catalog/model", dependencies=[Depends(platform)])
+    def upsert_model(m: CatalogModel):
+        cat = catalog()
+        entry = next((p for p in cat if p["id"] == m.provider_id), None)
+        if not entry:
+            raise HTTPException(404, "unknown provider")
+        cur = next((x for x in entry["models"] if x["id"] == m.model_id), None)
+        if cur:
+            cur.update(enabled=m.enabled, label=m.label or cur.get("label", m.model_id))
+        else:
+            entry["models"].append({"id": m.model_id, "label": m.label or m.model_id, "enabled": m.enabled})
+        store.set("catalog", cat)
+        return {"ok": True}
 
     # ------------------------------------------------------------------ data
     @app.post("/api/documents", dependencies=[Depends(admin)])
@@ -179,7 +324,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
 
     @app.get("/api/events")
     async def stream(request: Request, token: str = "", last: int = 0):
-        if not secrets.compare_digest(token, admin_token):  # EventSource can't send headers
+        if not (secrets.compare_digest(token, admin_token) or secrets.compare_digest(token, platform_token)):
             raise HTTPException(401, "admin token required")
 
         async def gen():
@@ -369,9 +514,13 @@ def _first_secret(store: Store) -> str:
 
 
 def _first_admin(store: Store) -> str:
+    return _first_token(store, "_admin_token", "BizBot admin token")
+
+
+def _first_token(store: Store, key: str, label: str) -> str:
     t = secrets.token_urlsafe(16)
-    store.set("_admin_token", t)
-    print(f"\n  BizBot admin token (save it): {t}\n", flush=True)
+    store.set(key, t)
+    print(f"\n  {label} (save it): {t}\n", flush=True)
     return t
 
 
