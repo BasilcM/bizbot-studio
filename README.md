@@ -48,7 +48,30 @@ BIZBOT_TRAINER=lora uvicorn bizbot.app:app
 
 Without `BIZBOT_TRAINER=lora`, training jobs still export the approved dataset and evaluate the bot on it (do retrieval results contain each answer?), but the training step is **simulated and labelled as simulated**, so you can see the whole flow without a GPU.
 
-## Run it
+## Install
+
+**Easiest:** the setup script checks for Python 3.11+, **asks before installing it** if it's missing (Homebrew, apt, dnf, pacman or winget), creates a private environment in `.venv`, installs the packages, and writes fresh secrets to `.env`:
+
+```bash
+bash setup.sh                                          # macOS / Linux
+powershell -ExecutionPolicy Bypass -File setup.ps1     # Windows
+```
+
+**Try it without installing:** open the [live demo](https://basilchackomathew.com/bizbot/). It runs entirely in your browser on sample data.
+
+## Errors and self-repair
+
+The app is built so a problem switches off one feature instead of taking the app down.
+
+- **One error shape everywhere.** Every failure returns `{"error": {code, message, hint, fix, error_id}}`, and the dashboard shows it as a plain-language dialog instead of a stack trace. Unexpected crashes are caught, logged with an error id for the admin, and the app keeps serving.
+- **Explain with AI.** Any error dialog can ask your connected model what it means and what to do. The AI can only *suggest* a fix from a fixed allow-list; it never runs anything.
+- **Missing packages don't crash anything.** PDF, Word, Excel and LoRA support load only when needed. If one is missing, that feature says so and offers **Ask admin to install it**.
+- **Installs only with permission.** The platform admin sees the request under **Admin → System health** and approves it. The app then installs the pinned packages into its own environment (never with sudo), imports them in a fresh process to prove they work, and compares `pip check` before and after. If the install introduced a problem, everything it added is uninstalled again. No restart is needed.
+![Error dialog](docs/error-dialog.png)
+
+- **Missing Python** is handled by `setup.sh` / `setup.ps1`, which ask before installing it. An app can't install the language it's written in while it's running.
+
+## Run it by hand
 
 ```bash
 pip install -r requirements.txt

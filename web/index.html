@@ -41,6 +41,15 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 .banner{background:#fff7e6;border:1px solid #f5d48a;color:#7a4b00;padding:10px 14px;border-radius:8px;margin-bottom:18px;font-size:14px}
 code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{display:none}
 .muted{color:var(--muted);font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:6px}
+.tile{all:unset;box-sizing:border-box;cursor:pointer;border:1.5px solid var(--line);border-radius:10px;padding:12px 14px;background:#fff;min-height:58px;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.tile:hover{border-color:#9fb4b2}.tile:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.tile.on{border-color:var(--acc);background:var(--acc-soft);box-shadow:inset 0 0 0 1px var(--acc)}.tile b{font-size:14px}.tile span{font-size:12px;color:var(--muted)}
+.tile.req{border-style:dashed;color:var(--acc)}
+.modal-bg{position:fixed;inset:0;background:#0b1220b3;display:grid;place-items:center;z-index:20;padding:16px}
+.modal{background:#fff;border-radius:14px;max-width:520px;width:100%;padding:22px;box-shadow:0 20px 60px #0005}
+.modal h2{display:flex;gap:10px;align-items:center;font-size:18px}.modal .ico{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#fee2e2;color:var(--bad);font-weight:700;flex:none}
+.modal .ico.info{background:var(--acc-soft);color:var(--acc)}.modal details{margin-top:12px;font-size:13px;color:var(--muted)}.modal .ai{background:#f6f7f9;border-radius:8px;padding:12px;margin-top:12px;font-size:14px}
 @media(max-width:800px){.app{grid-template-columns:1fr}nav{flex-direction:row;overflow:auto}nav .tag,nav .foot,nav .sep{display:none}.g2,.g4{grid-template-columns:1fr}main{padding:18px}}
 </style>
 </head>
@@ -58,7 +67,7 @@ code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{d
   <button data-v="play"><span class="n">›</span>Test chat</button>
   <button data-v="dash"><span class="n">▤</span>Dashboard &amp; logs</button>
   <div class="sep"></div>
-  <button data-v="platform"><span class="n">★</span>Admin: models <span class="pill warn" id="reqBadge" style="margin-left:auto;display:none"></span></button>
+  <button data-v="platform"><span class="n">★</span>Admin: system <span class="pill warn" id="reqBadge" style="margin-left:auto;display:none"></span></button>
   <div class="foot" id="foot">v0.1 · open source</div>
 </nav>
 <main>
@@ -70,10 +79,8 @@ code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{d
       <label>Business name</label><div class="row"><input id="bizName" placeholder="e.g. Malabar Bakes" style="flex:1"><button class="btn ghost" onclick="saveBiz()">Save</button></div>
     </div>
     <div class="card">
-      <div class="grid g2">
-        <div><label for="prov">Provider</label><select id="prov" onchange="provChanged()"></select></div>
-        <div><label for="model">Model</label><select id="model" onchange="modelChanged()"></select></div>
-      </div>
+      <label>Provider</label><div class="tiles" id="provTiles" role="radiogroup" aria-label="Provider"></div>
+      <label style="margin-top:16px">Model</label><div class="tiles" id="modelTiles" role="radiogroup" aria-label="Model"></div>
       <div id="keyRow"><label for="key">API key</label><input id="key" type="password" autocomplete="off" placeholder="sk-… / sk-ant-… / AIza…"></div>
       <div class="row" style="margin-top:14px"><button class="btn" id="connectBtn" onclick="connect()">Test &amp; connect</button><span id="connState" class="muted"></span></div>
     </div>
@@ -144,7 +151,8 @@ code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{d
     <div class="card"><h2>Conversation log</h2><table><thead><tr><th>When</th><th>Channel</th><th>Who</th><th>Message</th><th>Feedback</th><th></th></tr></thead><tbody id="logs"></tbody></table></div>
   </section>
   <section data-view="platform" class="hide">
-    <h1>Admin: providers &amp; models</h1><p class="sub">Platform admin only. Decide which providers and models users can pick, and answer their requests.</p>
+    <h1>Admin: system, providers &amp; models</h1><p class="sub">Platform admin only. Keep the server healthy, decide which providers and models users can pick, and answer requests.</p>
+    <div class="card"><h2>System health</h2><p class="muted" style="margin-top:-6px">Optional features switch themselves off when something is missing, so the app keeps running. Install only runs after you approve it, uses a fixed allow-list, and rolls back if the check fails.</p><div id="sys"></div></div>
     <div class="card"><h2>Pending requests</h2><div id="pend"></div></div>
     <div class="card"><h2>Model catalog</h2><p class="muted" style="margin-top:-6px">Turn a model off to remove it from users' dropdowns. Model ids change often, so keep this list current.</p><div id="cat"></div>
       <div class="row" style="margin-top:12px"><select id="addProv" style="width:auto"></select><input id="addModel" placeholder="model id, e.g. gemini-3.5-pro" style="flex:1"><button class="btn" onclick="addModel()">Add model</button></div>
@@ -153,6 +161,7 @@ code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{d
 </main>
 </div>
 <div class="toasts" id="toasts"></div>
+<div id="modalRoot"></div>
 
 <script>
 let DEMO=false, TOKEN='', convId=null, lastEvent=0;
@@ -170,9 +179,34 @@ async function api(method,path,body,isForm){
   const j=await r.json().catch(()=>({}));
   if(r.status===401){const t=prompt(plat?'Platform admin token:':'Admin token (printed when the server started):');if(!t)throw new Error(j.detail||'token required');
     if(plat){PTOKEN=t;store('bizbot_platform',t)}else{TOKEN=t;store('bizbot_token',t)}return api(method,path,body,isForm)}
-  if(!r.ok) throw new Error(typeof j.detail==='string'?j.detail:(j.detail?.[0]?.msg||r.statusText));
+  if(!r.ok) throw apiError(j.error||{message:typeof j.detail==='string'?j.detail:r.statusText},r.status);
   return j;
 }
+function apiError(info,status){const e=new Error(info.message||'Something went wrong');e.info={code:info.code||'error',message:info.message,hint:info.hint||'',fix:info.fix||null,error_id:info.error_id||'',status};return e}
+
+/* ---------- friendly error dialog: every failure ends here, nothing breaks the page ---------- */
+function closeModal(){$('#modalRoot').innerHTML=''}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
+function showError(err,title){
+  const i=err&&err.info?err.info:{code:'client',message:(err&&err.message)||String(err),hint:''};
+  if(i.status===0||/Failed to fetch|NetworkError/i.test(i.message)){i.message="Can't reach the server.";i.hint='Check your internet connection, or ask your admin if the server is running.'}
+  const fix=i.fix&&i.fix.type==='install'?`<button class="btn" onclick="requestFix('${esc(i.fix.feature)}','${esc(i.error_id)}')">Ask admin to install it</button>`:'';
+  $('#modalRoot').innerHTML=`<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="mt">
+    <h2 id="mt"><span class="ico">!</span>${esc(title||friendlyTitle(i.code))}</h2>
+    <p>${esc(i.message)}</p>${i.hint?`<p class="muted">${esc(i.hint)}</p>`:''}
+    <div id="aiBox"></div>
+    <div class="row" style="margin-top:16px">${fix}<button class="btn ghost" id="aiBtn" onclick="diagnose('${esc(i.error_id)}',${esc(JSON.stringify(i.message))})">Explain with AI</button><button class="btn ghost right" onclick="closeModal()">Close</button></div>
+    <details><summary>Details for your admin</summary><p>Code: <code>${esc(i.code)}</code>${i.error_id?` · Error id: <code>${esc(i.error_id)}</code>`:''}${i.status?` · HTTP ${i.status}`:''}</p><button class="btn ghost sm" onclick="copyDetails(this,${esc(JSON.stringify(JSON.stringify(i)))})">Copy details</button></details>
+  </div></div>`;$('#aiBtn').focus()}
+function friendlyTitle(code){return({missing_dependency:'This feature needs a quick install',provider_error:'The AI provider had a problem',unauthorized:'Please sign in',rate_limited:'Slow down a little',invalid_input:'Please check what you entered',internal:'Something went wrong',client:'Something went wrong on this page'})[code]||"That didn't work"}
+async function diagnose(id,msg){const b=$('#aiBtn');b.disabled=true;b.textContent='Thinking…';
+  try{const d=await api('POST','/api/diagnose',{error_id:id,message:id?'':msg});
+    $('#aiBox').innerHTML=`<div class="ai"><b>What this means</b><p style="margin:6px 0">${esc(d.explanation)}</p>${d.steps&&d.steps.length?'<ol style="margin:0;padding-left:18px">'+d.steps.map(x=>`<li>${esc(x)}</li>`).join('')+'</ol>':''}${d.install_feature?`<div style="margin-top:10px"><button class="btn sm" onclick="requestFix('${esc(d.install_feature)}','${esc(id)}')">Ask admin to install: ${esc(d.install_label)}</button></div>`:''}<div class="muted" style="margin-top:6px">${d.source==='ai'?'Explained by your connected AI model':'Built-in explanation (connect an AI model for a tailored one)'}</div></div>`;b.remove()}
+  catch(e){$('#aiBox').innerHTML='<p class="muted">Couldn\'t get an explanation right now.</p>';b.disabled=false;b.textContent='Explain with AI'}}
+async function requestFix(feature,errorId){try{const r=await api('POST','/api/fixes',{feature,error_id:errorId});closeModal();toast(r.status==='already_ok'?'Already installed. Try again.':r.duplicate?'Already requested. Your admin has been notified.':'Install requested. You\'ll be notified when it\'s ready.')}catch(e){showError(e)}}
+function copyDetails(btn,text){try{navigator.clipboard.writeText(text).then(()=>btn.textContent='Copied')}catch(e){btn.textContent='Copy not allowed here'}}
+window.addEventListener('error',e=>{if(e.message&&!/ResizeObserver/.test(e.message))showError({info:{code:'client',message:'A part of this page hit a problem, but your data is safe.',hint:String(e.message).slice(0,200)}})});
+window.addEventListener('unhandledrejection',e=>{e.preventDefault();showError(e.reason)});
 
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.v));
 function show(v){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));document.querySelectorAll('section').forEach(s=>s.classList.toggle('hide',s.dataset.view!==v));({connect:loadStatus,platform:loadPlatform,data:loadDocs,train:loadDataset,rules:loadRules,channels:loadChannels,dash:loadDash}[v]||(()=>{}))()}
@@ -180,31 +214,33 @@ function show(v){document.querySelectorAll('nav button').forEach(b=>b.classList.
 let CAT=[], CUR=null;
 async function loadStatus(){const s=await api('GET','/api/status');CUR=s.provider;$('#bizName').value=s.business_name||'';
   $('#connCurrent').innerHTML=`<span class="pill">${esc(s.provider.name)}</span> ${esc(s.provider.model)} ${s.provider.key_hint?'<span class="muted">key '+esc(s.provider.key_hint)+'</span>':''}<br><span class="muted">${s.documents} documents · ${s.chunks} chunks · ${s.approved}/${s.dataset} examples approved · ${s.rules} rules</span>`;
-  CAT=await api('GET','/api/catalog');fillProviders(s.provider.name,s.provider.model);loadMyReqs()}
-function fillProviders(pid,mid){$('#prov').innerHTML=CAT.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('')+'<option value="__req">+ Request another provider…</option>';
-  if(CAT.some(p=>p.id===pid))$('#prov').value=pid;fillModels(mid)}
-function fillModels(mid){const p=CAT.find(x=>x.id===$('#prov').value);if(!p)return;
-  $('#model').innerHTML=p.models.map(m=>`<option value="${esc(m.id)}">${esc(m.label)}${m.label!==m.id?' ('+esc(m.id)+')':''}</option>`).join('')+'<option value="__req">+ Request another model…</option>';
-  if(mid&&p.models.some(m=>m.id===mid))$('#model').value=mid;$('#keyRow').classList.toggle('hide',!p.needs_key)}
-let lastProv='';
-function provChanged(){const v=$('#prov').value;if(v==='__req'){$('#prov').value=lastProv||CAT[0].id;openRequest('provider');return}lastProv=v;fillModels();$('#reqCard').classList.add('hide')}
-function modelChanged(){if($('#model').value==='__req'){const p=CAT.find(x=>x.id===$('#prov').value);$('#model').selectedIndex=0;openRequest('model',p)}}
+  CAT=await api('GET','/api/catalog');SEL={prov:'',model:''};fillProviders(s.provider.name,s.provider.model);loadMyReqs()}
+let SEL={prov:'',model:''};
+function tile(on,title,sub,click,req){return `<button class="tile${on?' on':''}${req?' req':''}" role="radio" aria-checked="${on}" onclick="${click}"><b>${esc(title)}</b>${sub?`<span>${esc(sub)}</span>`:''}</button>`}
+function fillProviders(pid,mid){if(!CAT.some(p=>p.id===SEL.prov))SEL.prov=CAT.some(p=>p.id===pid)?pid:CAT[0].id;
+  $('#provTiles').innerHTML=CAT.map(p=>tile(p.id===SEL.prov,p.label,p.needs_key?'needs your API key':'no key needed',`pickProv('${esc(p.id)}')`)).join('')+tile(false,'+ Request a provider','sent to your admin',"openRequest('provider')",1);
+  fillModels(mid)}
+function fillModels(mid){const p=CAT.find(x=>x.id===SEL.prov);if(!p)return;if(!p.models.some(m=>m.id===SEL.model))SEL.model=p.models.some(m=>m.id===mid)?mid:(p.models[0]||{}).id;
+  $('#modelTiles').innerHTML=p.models.map(m=>tile(m.id===SEL.model,m.label,m.label!==m.id?m.id:'',`pickModel('${esc(m.id)}')`)).join('')+tile(false,'+ Request a model',`for ${p.label}`,`openRequest('model',CAT.find(x=>x.id==='${esc(p.id)}'))`,1);
+  $('#keyRow').classList.toggle('hide',!p.needs_key)}
+function pickProv(id){SEL.prov=id;SEL.model='';fillProviders();cancelRequest()}
+function pickModel(id){SEL.model=id;fillModels()}
 let REQKIND='model';
 function openRequest(kind,p){REQKIND=kind;$('#reqTitle').textContent=kind==='model'?'Request a model':'Request a provider';$('#reqModelWrap').classList.toggle('hide',kind!=='model');
   $('#reqProv').value=p?p.label:'';$('#reqProv').readOnly=!!p;$('#reqModel').value='';$('#reqNote').value='';$('#reqCard').classList.remove('hide');(p?$('#reqModel'):$('#reqProv')).focus()}
 function cancelRequest(){$('#reqCard').classList.add('hide')}
 async function sendRequest(){const body={kind:REQKIND,provider:$('#reqProv').value.trim(),model:$('#reqModel').value.trim(),note:$('#reqNote').value.trim()};
   if(body.provider.length<2)return toast('Name the provider');if(REQKIND==='model'&&!body.model)return toast('Name the model you need');
-  try{const r=await api('POST','/api/model_requests',body);toast(r.duplicate?'You already asked for this; it is waiting for the admin':'Request sent to the admin');cancelRequest();loadMyReqs()}catch(e){toast(e.message)}}
+  try{const r=await api('POST','/api/model_requests',body);toast(r.duplicate?'You already asked for this; it is waiting for the admin':'Request sent to the admin');cancelRequest();loadMyReqs()}catch(e){showError(e)}}
 async function loadMyReqs(){const r=await api('GET','/api/model_requests');const cls={pending:'warn',approved:'',rejected:'bad'};
   $('#myReqs').innerHTML=r.map(x=>`<tr><td>${x.kind==='model'?esc(x.provider)+' / <b>'+esc(x.model)+'</b>':'Provider: <b>'+esc(x.provider)+'</b>'}</td><td class="muted">${esc(x.note)}</td><td><span class="pill ${cls[x.status]}">${x.status}</span></td><td class="muted">${esc(x.admin_note)}</td></tr>`).join('')||'<tr><td colspan=4 class="muted">No requests. Pick "Request another…" in a dropdown above.</td></tr>'}
 async function connect(){const b=$('#connectBtn');b.disabled=true;$('#connState').textContent='Testing…';
-  try{const r=await api('POST','/api/connect',{provider:$('#prov').value,model:$('#model').value,api_key:$('#key').value});$('#key').value='';$('#connState').textContent='';toast(`Connected: ${r.provider} (${r.model})`);loadStatus()}
-  catch(e){$('#connState').textContent=e.message}b.disabled=false}
+  try{const r=await api('POST','/api/connect',{provider:SEL.prov,model:SEL.model,api_key:$('#key').value});$('#key').value='';$('#connState').textContent='';toast(r.note||`Connected: ${r.provider} (${r.model})`);loadStatus()}
+  catch(e){$('#connState').textContent='';showError(e)}b.disabled=false}
 
 /* ---- platform admin ---- */
-async function loadPlatform(){let reqs,cat;try{reqs=await api('GET','/api/platform/requests');cat=await api('GET','/api/platform/catalog')}catch(e){$('#pend').innerHTML=`<p class="muted">${esc(e.message)}</p>`;return}
-  setBadge(reqs.length);const provOpts=cat.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('');
+async function loadPlatform(){let reqs,cat;try{reqs=await api('GET','/api/platform/requests');cat=await api('GET','/api/platform/catalog');loadSystem()}catch(e){$('#pend').innerHTML=`<p class="muted">${esc(e.message)}</p>`;return}
+  REQN=reqs.length;setBadge(reqs.length);const provOpts=cat.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('');
   $('#pend').innerHTML=reqs.length?reqs.map(r=>`<div style="border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px">
     <div class="row"><b>${r.kind==='model'?'Model':'Provider'}:</b> ${esc(r.provider)}${r.model?' / <code>'+esc(r.model)+'</code>':''}<span class="muted right">${new Date(r.created_at*1000).toLocaleString()}</span></div>
     ${r.note?`<div class="muted" style="margin:4px 0">"${esc(r.note)}"</div>`:''}
@@ -215,33 +251,49 @@ async function loadPlatform(){let reqs,cat;try{reqs=await api('GET','/api/platfo
   reqs.filter(r=>r.kind==='model').forEach(r=>{const m=cat.find(p=>p.id===r.provider.toLowerCase()||p.label.toLowerCase()===r.provider.toLowerCase());if(m)$('#pp'+r.id).value=m.id});
   $('#cat').innerHTML=`<table><thead><tr><th>Provider</th><th>Type</th><th>Models (click to turn on/off)</th></tr></thead><tbody>${cat.map(p=>`<tr><td><b>${esc(p.label)}</b><br><span class="muted">${esc(p.base_url||'')}</span></td><td class="muted">${esc(p.kind)}</td><td>${p.models.map(m=>`<button class="pill ${m.enabled===false?'gray':''}" style="border:0;cursor:pointer;margin:2px" onclick="toggleModel('${esc(p.id)}','${esc(m.id)}',${m.enabled===false})">${m.enabled===false?'off: ':''}${esc(m.id)}</button>`).join('')}</td></tr>`).join('')}</tbody></table>`;
   $('#addProv').innerHTML=provOpts}
+async function loadSystem(){const y=await api('GET','/api/platform/system');const en=y.environment,cls={pending:'warn',installing:'warn',installed:'',failed:'bad',rejected:'gray'};
+  const env=[['Python',en.python+(en.python_ok?'':' (3.11+ needed)'),en.python_ok],['Package installer',en.pip_available?'available':'missing',en.pip_available],['Free disk',en.free_disk_gb+' GB',en.free_disk_gb>2],['GPU',en.gpu?'found':'none (fine unless you fine-tune)',true]];
+  const pend=y.fixes.filter(f=>f.status==='pending');
+  $('#sys').innerHTML=`<div class="grid g4" style="margin-bottom:14px">${env.map(([k,v,ok])=>`<div style="border:1px solid var(--line);border-radius:8px;padding:10px"><div class="stat-l">${k}</div><b style="color:${ok?'var(--ink)':'var(--bad)'}">${esc(v)}</b></div>`).join('')}</div>
+   <table><thead><tr><th>Feature</th><th>Status</th><th></th></tr></thead><tbody>${y.features.map(f=>`<tr><td>${esc(f.label)}${f.needs?`<br><span class="muted">Needs ${esc(f.needs)}</span>`:''}</td><td>${f.ok?'<span class="pill">working</span>':`<span class="pill warn">off: missing ${esc(f.missing.join(', '))}</span>`}</td><td style="text-align:right">${f.ok?'':`<button class="btn sm" ${y.installing?'disabled':''} onclick="adminInstall('${esc(f.id)}','${esc(f.label)}',${f.large})">Install</button>`}</td></tr>`).join('')}</tbody></table>
+   ${pend.length?`<h2 style="margin-top:16px">Install requests</h2>`+pend.map(f=>`<div class="row" style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:8px"><span>${esc((y.features.find(x=>x.id===f.feature)||{}).label||f.feature)}</span>${f.error_id?`<span class="muted">from error ${esc(f.error_id)}</span>`:''}<button class="btn sm right" onclick="decideFix(${f.id},true)">Approve &amp; install</button><button class="btn ghost sm" onclick="decideFix(${f.id},false)">Decline</button></div>`).join(''):''}
+   ${y.fixes.filter(f=>f.status!=='pending').length?`<details style="margin-top:12px"><summary>Install history</summary><table>${y.fixes.filter(f=>f.status!=='pending').map(f=>`<tr><td>${esc(f.feature)}</td><td><span class="pill ${cls[f.status]}">${f.status}</span></td><td class="muted">${esc(f.result||'')}</td></tr>`).join('')}</table></details>`:''}
+   <details style="margin-top:12px"><summary>Recent errors (${y.errors.length})</summary><table>${y.errors.map(e=>`<tr><td class="muted">${new Date(e.ts*1000).toLocaleTimeString()}</td><td><code>${esc(e.code)}</code></td><td>${esc(e.message)}</td><td class="muted">${esc(e.error_id)}</td></tr>`).join('')||'<tr><td class="muted">No errors. Nice.</td></tr>'}</table></details>`;
+  setBadge(reqsCount()+pend.length)}
+let REQN=0;function reqsCount(){return REQN}
+function confirmBox(title,body,okText){return new Promise(res=>{$('#modalRoot').innerHTML=`<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true"><h2><span class="ico info">?</span>${esc(title)}</h2><p>${esc(body)}</p><div class="row" style="margin-top:16px"><button class="btn" id="cOk">${esc(okText)}</button><button class="btn ghost" id="cNo">Cancel</button></div></div></div>`;
+  $('#cOk').onclick=()=>{closeModal();res(true)};$('#cNo').onclick=()=>{closeModal();res(false)};$('#cOk').focus()})}
+async function adminInstall(id,label,large){if(!await confirmBox(`Install ${label}?`,`The server will install the approved packages into its own Python environment, check that they work, and undo the install if the check fails. The app keeps running meanwhile.${large?' This one is large (several GB) and can take a while.':''}`,'Install now'))return;
+  try{await api('POST','/api/platform/install/'+id);toast(`Installing ${label}… you'll get a notification.`);loadSystem()}catch(e){showError(e)}}
+async function decideFix(id,ok){if(ok&&!await confirmBox('Approve this install?','It installs only the pinned packages for this feature, verifies them, and rolls back on failure.','Approve & install'))return;
+  try{await api('POST','/api/platform/fixes/'+id,{approve:ok});toast(ok?'Installing… you\'ll get a notification.':'Declined');loadSystem()}catch(e){showError(e)}}
 function setBadge(n){const b=$('#reqBadge');b.textContent=n;b.style.display=n?'inline-block':'none'}
 async function decide(id,approve,kind){const v=k=>($('#'+k+id)||{}).value||'';const body={approve,admin_note:v('pn')};
   if(approve&&kind==='model'){body.provider_id=v('pp');body.model_id=v('pm').trim()}
   if(approve&&kind==='provider'){body.base_url=v('pb').trim();body.models=v('pl').split(',').map(x=>x.trim()).filter(Boolean);body.needs_key=$('#pk'+id).checked}
-  try{const r=await api('POST','/api/platform/requests/'+id,body);toast('Request '+r.status);loadPlatform()}catch(e){toast(e.message)}}
+  try{const r=await api('POST','/api/platform/requests/'+id,body);toast('Request '+r.status);loadPlatform()}catch(e){showError(e)}}
 async function toggleModel(pid,mid,on){await api('POST','/api/platform/catalog/model',{provider_id:pid,model_id:mid,enabled:on});loadPlatform()}
 async function addModel(){const m=$('#addModel').value.trim();if(!m)return toast('Type a model id');await api('POST','/api/platform/catalog/model',{provider_id:$('#addProv').value,model_id:m});$('#addModel').value='';toast('Model added');loadPlatform()}
 
 async function saveBiz(){await api('POST','/api/business',{name:$('#bizName').value});toast('Saved')}
 async function connect(){const b=$('#connectBtn');b.disabled=true;$('#connState').textContent='Testing…';
-  try{const r=await api('POST','/api/connect',{provider:$('#prov').value,model:$('#model').value,api_key:$('#key').value});$('#key').value='';$('#connState').textContent='';toast(`Connected: ${r.provider} (${r.model})`);loadStatus()}
-  catch(e){$('#connState').textContent=e.message}b.disabled=false}
+  try{const r=await api('POST','/api/connect',{provider:SEL.prov,model:SEL.model,api_key:$('#key').value});$('#key').value='';$('#connState').textContent='';toast(r.note||`Connected: ${r.provider} (${r.model})`);loadStatus()}
+  catch(e){$('#connState').textContent='';showError(e)}b.disabled=false}
 
 const drop=$('#drop');drop.onclick=()=>$('#files').click();$('#files').onchange=e=>upload(e.target.files);
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)};
 async function upload(files){if(!files.length)return;const f=new FormData();[...files].forEach(x=>f.append('files',x));f.append('visibility',$('#vis').value);
-  try{const r=await api('POST','/api/documents',DEMO?{files:[...files].map(x=>x.name),visibility:$('#vis').value}:f,true);r.errors.forEach(e=>toast(`${e.file}: ${e.error}`));loadDocs()}catch(e){toast(e.message)}}
+  try{const r=await api('POST','/api/documents',DEMO?{files:[...files].map(x=>x.name),visibility:$('#vis').value}:f,true);r.errors.forEach(e=>showError({info:{code:e.fix?'missing_dependency':'bad_request',message:`${e.file}: ${e.error}`,hint:e.hint||'',fix:e.fix||null}},`Couldn't add ${e.file}`));loadDocs()}catch(e){showError(e)}}
 async function loadDocs(){const d=await api('GET','/api/documents');$('#docs').innerHTML=d.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.kind}</td><td>${x.chunks}</td><td><span class="pill ${x.visibility==='internal'?'warn':''}">${x.visibility}</span></td><td><button class="btn ghost sm" onclick="delDoc(${x.id})">Remove</button></td></tr>`).join('')||'<tr><td colspan=5 class="muted">No documents yet.</td></tr>'}
 async function delDoc(id){await api('DELETE','/api/documents/'+id);loadDocs()}
 
-async function genDataset(){const b=$('#genBtn');b.disabled=true;b.textContent='Reading your data…';try{const r=await api('POST','/api/dataset/generate');toast(`${r.added} examples created. Review them below.`);loadDataset()}catch(e){toast(e.message)}b.disabled=false;b.textContent='Generate questions from my data'}
+async function genDataset(){const b=$('#genBtn');b.disabled=true;b.textContent='Reading your data…';try{const r=await api('POST','/api/dataset/generate');toast(`${r.added} examples created. Review them below.`);loadDataset()}catch(e){showError(e)}b.disabled=false;b.textContent='Generate questions from my data'}
 async function loadDataset(){const d=await api('GET','/api/dataset');$('#dsCount').textContent=`${d.filter(x=>x.approved).length} approved / ${d.length}`;
   $('#ds').innerHTML=d.map(x=>`<tr><td>${esc(x.question)}</td><td>${esc(x.answer)}</td><td class="muted">${esc(x.source)}</td><td><input type="checkbox" ${x.approved?'checked':''} onchange="approve(${x.id},this.checked)" style="width:auto"></td></tr>`).join('')||'<tr><td colspan=4 class="muted">Upload data, then generate.</td></tr>';loadJobs()}
 async function approve(id,v){await api('POST',`/api/dataset/${id}/approve`,{approved:v});loadDataset()}
 async function approveAll(){await api('POST','/api/dataset/approve_all');loadDataset()}
-async function train(){try{const r=await api('POST','/api/train');toast(`Training job #${r.job_id} started. We'll notify you here.`);$('#jobCard').classList.remove('hide');pollJobs()}catch(e){toast(e.message)}}
+async function train(){try{const r=await api('POST','/api/train');toast(`Training job #${r.job_id} started. We'll notify you here.`);$('#jobCard').classList.remove('hide');pollJobs()}catch(e){showError(e)}}
 async function loadJobs(){const j=await api('GET','/api/jobs');if(!j.length)return;const x=j[0];$('#jobCard').classList.remove('hide');
   $('#jobLabel').innerHTML=`#${x.id} <span class="pill ${x.status==='failed'?'bad':x.status==='running'?'warn':''}">${x.status}</span> ${esc(x.detail||'')}`;$('#jobPct').textContent=Math.round(x.progress*100)+'%';$('#jobBar').style.width=x.progress*100+'%';
   $('#jobResult').innerHTML=x.metrics?`Mode: <b>${esc(x.metrics.mode)}</b> · ${x.metrics.examples} examples · answer found by retrieval for <b>${Math.round((x.metrics.eval.answer_found_rate||0)*100)}%</b> of questions`:'';return x}
@@ -252,7 +304,7 @@ async function addRule(){const t=$('#rule').value.trim();if(t.length<3)return to
 async function delRule(id){await api('DELETE','/api/memory/'+id);loadRules()}
 
 async function loadChannels(){const o=DEMO?'https://your-server.example':location.origin;$('#embed').textContent=`<script src="${o}/widget.js" data-title="Chat with us" defer><\/script>`;$('#waUrl').textContent=o+'/webhook/whatsapp';const s=await api('GET','/api/status');$('#waState').textContent=s.whatsapp_connected?'connected':'not connected';$('#waState').className='pill '+(s.whatsapp_connected?'':'gray')}
-async function saveWA(){try{await api('POST','/api/channels/whatsapp',{phone_number_id:$('#waPhone').value,access_token:$('#waToken').value,app_secret:$('#waSecret').value,verify_token:$('#waVerify').value});toast('WhatsApp saved');loadChannels()}catch(e){toast(e.message)}}
+async function saveWA(){try{await api('POST','/api/channels/whatsapp',{phone_number_id:$('#waPhone').value,access_token:$('#waToken').value,app_secret:$('#waSecret').value,verify_token:$('#waVerify').value});toast('WhatsApp saved');loadChannels()}catch(e){showError(e)}}
 
 function newChat(){convId=null;$('#chat').innerHTML=''}
 function tryQ(q){event.preventDefault();$('#q').value=q;ask()}
@@ -260,7 +312,7 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
   try{const r=await api('POST','/api/chat',{question:q,conversation_id:convId,audience:$('#aud').value});convId=r.conversation_id;
   const src=r.sources.length?`<div class="src">Sources: ${r.sources.map(s=>`[${s.n}] ${esc(s.document)}`).join(' · ')} · ${r.latency_ms} ms</div>`:'';
   c.insertAdjacentHTML('beforeend',`<div class="msg b">${esc(r.answer)}${src}<div class="fb"><button onclick="fb(${r.message_id},1,this)">👍 Helpful</button><button onclick="fb(${r.message_id},-1,this)">👎 Wrong</button></div></div>`)}
-  catch(e){c.insertAdjacentHTML('beforeend',`<div class="msg b">Error: ${esc(e.message)}</div>`)}c.scrollTop=c.scrollHeight}
+  catch(e){c.insertAdjacentHTML('beforeend',`<div class="msg b">Sorry, I couldn't answer that. <a href="#" onclick="event.preventDefault();showError(LASTERR)">What happened?</a></div>`);window.LASTERR=e}c.scrollTop=c.scrollHeight}
 async function fb(id,r,el){await api('POST','/api/feedback',{message_id:id,rating:r});el.parentElement.textContent=r>0?'Thanks, marked helpful':'Marked wrong; review it in the dashboard'}
 
 async function loadDash(){const s=await api('GET','/api/admin/summary');const card=(v,l)=>`<div class="card"><div class="stat">${v??'–'}</div><div class="stat-l">${l}</div></div>`;
@@ -271,8 +323,8 @@ async function loadDash(){const s=await api('GET','/api/admin/summary');const ca
 async function promote(id){await api('POST',`/api/feedback/${id}/to_dataset`);toast('Added to the training dataset (approved)')}
 async function adminAsk(){const q=$('#aq').value.trim()||'What are customers asking about?';const r=await api('POST','/api/admin/ask',{question:q});$('#aa').textContent=r.answer}
 
-function listen(){if(DEMO){Mock.onEvent=e=>{toast(e.message);if(e.kind==='request_decided')loadStatus().catch(()=>{});if(e.kind==='request')Mock.handle('GET','/api/platform/requests').then(r=>setBadge(r.length))};return}
-  const es=new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}&last=${lastEvent}`);es.onmessage=m=>{const e=JSON.parse(m.data);lastEvent=e.id;if(e.kind!=='job')toast(e.message);if(e.kind==='request_decided'){loadStatus()}}}
+function listen(){if(DEMO){Mock.onEvent=e=>{toast(e.message);if(/^install/.test(e.kind)&&!$('section[data-view=platform]').classList.contains('hide'))loadSystem();if(e.kind==='request_decided')loadStatus().catch(()=>{});if(e.kind==='request')Mock.handle('GET','/api/platform/requests').then(r=>setBadge(r.length))};return}
+  const es=new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}&last=${lastEvent}`);es.onmessage=m=>{const e=JSON.parse(m.data);lastEvent=e.id;if(e.kind!=='job')toast(e.message);if(e.kind==='request_decided'){loadStatus()}if(/^install/.test(e.kind)&&!$('section[data-view=platform]').classList.contains('hide'))loadSystem()}}
 
 /* ---------- Demo mode: the same API, in memory, on sample data ---------- */
 const Mock={state:null,onEvent:null,
@@ -284,6 +336,7 @@ const Mock={state:null,onEvent:null,
     {id:'openai',label:'OpenAI',kind:'openai',needs_key:true,models:[{id:'gpt-5.1',label:'GPT-5.1',enabled:true},{id:'gpt-5-mini',label:'GPT-5 mini',enabled:true}]},
     {id:'anthropic',label:'Anthropic Claude',kind:'anthropic',needs_key:true,models:[{id:'claude-sonnet-5-5',label:'Claude Sonnet 5.5',enabled:true},{id:'claude-haiku-5-5',label:'Claude Haiku 5.5',enabled:true},{id:'claude-opus-5-5',label:'Claude Opus 5.5',enabled:true}]},
     {id:'gemini',label:'Google Gemini',kind:'gemini',needs_key:true,models:[{id:'gemini-3.5-flash',label:'Gemini 3.5 Flash',enabled:true},{id:'gemini-2.5-pro',label:'Gemini 2.5 Pro',enabled:true}]}],
+   feats:[{id:'pdf',label:'Reading PDF files',ok:true,missing:[],needs:'',large:false},{id:'docx',label:'Reading Word files',ok:false,missing:['docx'],needs:'',large:false},{id:'xlsx',label:'Reading Excel files',ok:true,missing:[],needs:'',large:false},{id:'lora',label:'Real fine-tuning (LoRA)',ok:false,missing:['torch','transformers','peft','trl','datasets','bitsandbytes'],needs:'an NVIDIA GPU with CUDA',large:true}],fixes:[],errs:[],
    reqs:[{id:1,kind:'provider',provider:'Groq',model:'',note:'Fast, cheap replies for WhatsApp traffic',status:'pending',admin_note:'',created_at:Date.now()/1000-3600}]}},
  tok:s=>(s.toLowerCase().match(/[a-z0-9]+/g)||[]).filter(t=>!' a an the and or of to in on for is are was were be it this that with as at by from do does did can could you your we our i me my what which who how when where why'.includes(' '+t+' ')),
  st(s){return this.tok(s).map(t=>t.slice(0,6))},
@@ -295,15 +348,24 @@ const Mock={state:null,onEvent:null,
   if(/deliver/i.test(q)&&this.state.rules.some(r=>/free above/i.test(r.text))&&!/free/i.test(a))a+=' Delivery is free on orders above Rs 800.';
   return{answer:a,sources:hits.map((h,i)=>({n:i+1,document:h.doc,snippet:h.text.slice(0,160)}))}},
  emit(m,kind){this.onEvent&&this.onEvent({message:m,kind})},
+ install(r){const f=this.state.feats.find(x=>x.id===r.feature);r.status='installing';f.busy=true;this.emit(`Installing ${f.label}…`,'install');
+  setTimeout(()=>{f.busy=false;if(f.needs){r.status='failed';r.result="Installed, but it didn't pass the safety check (no GPU found), so it was removed again. The app is unchanged.";this.emit(`${f.label}: ${r.result}`,'install_failed')}
+   else{f.ok=true;f.missing=[];r.status='installed';r.result='Installed and checked. The feature works now, no restart needed.';this.emit(`${f.label}: ${r.result}`,'install_done')}},2500)},
  async handle(method,path,body){const S=this.state,id=()=>++S.nid;await new Promise(r=>setTimeout(r,120));
   if(path==='/api/status')return{business_name:S.biz,provider:S.prov,documents:S.docs.length,chunks:S.docs.reduce((a,d)=>a+d.chunks.length,0),rules:S.rules.length,dataset:S.ds.length,approved:S.ds.filter(x=>x.approved).length,whatsapp_connected:S.wa};
   if(path==='/api/business'){S.biz=body.name;return{ok:1}}
-  if(path==='/api/connect'){const p=S.cat.find(x=>x.id===body.provider);if(!p)throw new Error('unknown provider; request it from the admin');if(p.needs_key)throw new Error('Demo mode cannot call real providers. Run the server to connect a real key.');return{provider:p.id,model:body.model}}
+  if(path==='/api/connect'){const p=S.cat.find(x=>x.id===body.provider);if(!p)throw new Error('unknown provider; request it from the admin');if(p.needs_key&&!body.api_key)throw apiError({code:'invalid_input',message:'Paste your API key first.',hint:'Demo mode never sends or stores it.'},400);S.prov={name:p.id,model:body.model,key_hint:p.needs_key?'demo (not checked)':''};return{provider:p.id,model:body.model,note:p.needs_key?`Demo: ${p.label} selected. Your key was not sent or checked here; run the server to use it for real.`:''}}
   if(path==='/api/catalog')return S.cat.filter(p=>p.models.some(m=>m.enabled)).map(p=>({id:p.id,label:p.label,needs_key:p.needs_key,models:p.models.filter(m=>m.enabled).map(m=>({id:m.id,label:m.label}))}));
   if(path==='/api/model_requests'&&method==='GET')return[...S.reqs].reverse();
   if(path==='/api/model_requests'){const d=S.reqs.find(r=>r.status==='pending'&&r.kind===body.kind&&r.provider.toLowerCase()===body.provider.toLowerCase()&&(r.model||'').toLowerCase()===(body.model||'').toLowerCase());if(d)return{id:d.id,duplicate:true};
    const r={id:id(),...body,status:'pending',admin_note:'',created_at:Date.now()/1000};S.reqs.push(r);this.emit(`New ${body.kind} request: ${body.provider}${body.model?' / '+body.model:''}`,'request');return{id:r.id}}
   if(path==='/api/platform/catalog')return S.cat;
+  if(path==='/api/platform/system')return{environment:{python:'3.13.5',python_ok:true,pip_available:true,free_disk_gb:38.2,gpu:false},features:S.feats,errors:S.errs,installing:S.feats.some(f=>f.busy),fixes:[...S.fixes].reverse()};
+  if(path==='/api/fixes'&&method==='GET')return[...S.fixes].reverse();
+  if(path==='/api/fixes'){const f=S.feats.find(x=>x.id===body.feature);if(!f)throw apiError({code:'unknown_feature',message:"That can't be installed from here."},400);if(f.ok)return{status:'already_ok'};const d=S.fixes.find(x=>x.feature===f.id&&x.status==='pending');if(d)return{id:d.id,duplicate:true};const r={id:id(),feature:f.id,error_id:body.error_id,status:'pending',created_at:Date.now()/1000};S.fixes.push(r);this.emit(`Install requested: ${f.label}`,'fix_request');return{id:r.id}}
+  if(path.startsWith('/api/platform/fixes/')){const r=S.fixes.find(x=>x.id==path.split('/').pop());if(!body.approve){r.status='rejected';r.result='Declined by admin';return{status:'rejected'}}this.install(r);return{status:'installing'}}
+  if(path.startsWith('/api/platform/install/')){const r={id:id(),feature:path.split('/').pop(),status:'installing',created_at:Date.now()/1000};S.fixes.push(r);this.install(r);return{status:'installing'}}
+  if(path==='/api/diagnose'){const e=S.errs.find(x=>x.error_id===body.error_id)||{code:'client'};return{explanation:e.code==='missing_dependency'?"A part this feature needs isn't installed on the server yet. Nothing is broken; only this feature is switched off.":"The app couldn't finish that action. Your data is safe.",steps:e.code==='missing_dependency'?['Ask your admin to approve the install',"You'll get a notification when it's ready"]:['Try again','Contact your admin if it repeats'],install_feature:e.fix?e.fix.feature:null,install_label:e.fix?(S.feats.find(f=>f.id===e.fix.feature)||{}).label:'',source:'rules'}}
   if(path.startsWith('/api/platform/requests')&&method==='GET')return S.reqs.filter(r=>r.status==='pending').reverse();
   if(path.startsWith('/api/platform/requests/')){const r=S.reqs.find(x=>x.id==path.split('/').pop());if(r.status!=='pending')throw new Error('already decided');
    if(body.approve&&r.kind==='model'){const p=S.cat.find(x=>x.id===body.provider_id);if(!p)throw new Error('choose a provider');const m=p.models.find(x=>x.id===body.model_id);if(m)m.enabled=true;else p.models.push({id:body.model_id,label:body.model_id,enabled:true})}
@@ -312,7 +374,10 @@ const Mock={state:null,onEvent:null,
    r.status=body.approve?'approved':'rejected';r.admin_note=body.admin_note;this.emit(`Your request for ${r.provider}${r.model?' / '+r.model:''} was ${r.status}${body.admin_note?': '+body.admin_note:''}`,'request_decided');return{status:r.status}}
   if(path==='/api/platform/catalog/model'){const p=S.cat.find(x=>x.id===body.provider_id),m=p.models.find(x=>x.id===body.model_id);if(m)m.enabled=body.enabled!==false;else p.models.push({id:body.model_id,label:body.model_id,enabled:true});return{ok:1}}
   if(path==='/api/documents'&&method==='GET')return S.docs.map(d=>({...d,chunks:d.chunks.length}));
-  if(path==='/api/documents'){body.files.forEach(n=>S.docs.push({id:id(),name:n,kind:'text',visibility:body.visibility,chunks:['(demo mode does not read file contents)']}));this.emit(`Indexed ${body.files.length} file(s)`);return{added:[],errors:[]}}
+  if(path==='/api/documents'){const miss=body.files.filter(n=>/\.docx$/i.test(n)&&!S.feats.find(f=>f.id==='docx').ok);
+   if(miss.length){const e={error_id:'e-'+Math.random().toString(16).slice(2,10),code:'missing_dependency',message:"Reading Word files isn't available on this server yet.",fix:{type:'install',feature:'docx'},ts:Date.now()/1000};S.errs.unshift(e);
+    body.files=body.files.filter(n=>!miss.includes(n));if(!body.files.length)throw apiError({...e,hint:'Missing package: docx. An admin can install it from System health.'},503)}
+   body.files.forEach(n=>S.docs.push({id:id(),name:n,kind:'text',visibility:body.visibility,chunks:['(demo mode does not read file contents)']}));this.emit(`Indexed ${body.files.length} file(s)`);return{added:[],errors:[]}}
   if(path.startsWith('/api/documents/')){S.docs=S.docs.filter(d=>d.id!=+path.split('/').pop());return{ok:1}}
   if(path==='/api/dataset/generate'){let n=0;S.docs.forEach(d=>d.chunks.forEach(c=>{const m=c.match(/item: (.+?); price_inr: (\d+)/);if(m){S.ds.push({id:id(),question:`How much is the ${m[1]}?`,answer:`The ${m[1]} costs Rs ${m[2]}.`,source:d.name,approved:0});n++}else if(d.visibility==='public'){const t=c.split(':')[0];S.ds.push({id:id(),question:`Tell me about ${t.toLowerCase()}.`,answer:c.slice(t.length+1).trim(),source:d.name,approved:0});n++}}));return{added:n}}
   if(path==='/api/dataset')return[...S.ds].reverse();

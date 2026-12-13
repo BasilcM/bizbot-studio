@@ -18,7 +18,8 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from . import ingest, whatsapp
+from . import doctor, ingest, whatsapp
+from .errors import AppError, ErrorLog, install_handlers
 from .chat import SYSTEM, answer
 from .crypto import Vault, mask
 from .dataset import generate
@@ -44,8 +45,14 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     events = Events()
     public_hits: dict[str, list[float]] = defaultdict(list)
 
-    app = FastAPI(title="BizBot Studio", version="0.1.0")
-    app.state.store, app.state.events = store, events
+    app = FastAPI(title="BizBot Studio", version="0.2.0")
+    errlog = ErrorLog()
+    install_handlers(app, errlog)
+    installer = doctor.Installer(events.emit)
+    app.state.store, app.state.events, app.state.errors = store, events, errlog
+    for f in doctor.report()["features"]:  # startup self-check: warn, never crash
+        if not f["ok"]:
+            print(f"  [doctor] {f['label']} is off: missing {', '.join(f['missing'])}", flush=True)
 
     def admin(x_admin_token: str = Header(default="")):
         if not secrets.compare_digest(x_admin_token, admin_token):
@@ -109,7 +116,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         try:  # prove the key works before saving it
             p.complete("Reply with the single word OK.", "ping", max_tokens=16)
         except ProviderError as e:
-            raise HTTPException(400, f"connection test failed: {e}")
+            raise AppError("provider_error", f"{entry['label']} didn't accept the connection test.",
+                           hint=f"{e}. Check the API key, and that your account can use {model}.", status=400)
         store.set("provider", {"name": c.provider, "model": model,
                                "key": vault.seal(c.api_key) if c.api_key else "",
                                "key_hint": mask(c.api_key) if c.api_key else ""})
@@ -126,6 +134,116 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 "documents": count("documents"), "chunks": count("chunks"), "rules": count("memory"),
                 "dataset": count("dataset"), "approved": count("dataset", "approved=1"),
                 "whatsapp_connected": bool(wa.get("phone_number_id"))}
+
+    # ------------------------------------------------------------------ health, diagnosis, self-repair
+    @app.get("/api/health", dependencies=[Depends(admin)])
+    def health():
+        return doctor.report()
+
+    class Diagnose(BaseModel):
+        error_id: str = Field(default="", max_length=20)
+        message: str = Field(default="", max_length=1000)
+
+    @app.post("/api/diagnose", dependencies=[Depends(admin)])
+    def diagnose(d: Diagnose):
+        """Explain an error in plain words. The AI may only *suggest* a fix from the allow-list;
+        it can never run anything."""
+        rec = errlog.get(d.error_id) if d.error_id else None
+        err = {k: (rec or {}).get(k) for k in ("code", "message", "hint", "path")} if rec else \
+              {"code": "client", "message": d.message[:1000]}
+        if not err.get("message"):
+            raise AppError("invalid_input", "Tell me which error to explain.")
+        allowed = {fid: f["label"] for fid, f in doctor.FEATURES.items()}
+        p = provider()
+        explanation, fix_feature = _rule_based(err), None
+        if (err.get("code") == "missing_dependency" and rec and rec.get("fix")):
+            fix_feature = rec["fix"].get("feature")
+        if p.name != "offline":
+            try:
+                raw = p.complete(
+                    "You help non-technical business owners understand app errors. Be brief, calm and concrete. "
+                    "Reply with JSON only: {\"explanation\": \"2-3 sentences\", \"steps\": [\"...\"], "
+                    "\"install_feature\": one of " + json.dumps(list(allowed)) + " or null}. "
+                    "Never suggest shell commands.",
+                    "ERROR:\n" + json.dumps(err), max_tokens=400)
+                j = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
+                explanation = {"explanation": str(j.get("explanation", ""))[:800],
+                               "steps": [str(x)[:200] for x in j.get("steps", [])][:5]}
+                if j.get("install_feature") in allowed:
+                    fix_feature = j["install_feature"]
+            except Exception:
+                pass  # the rule-based explanation still stands; diagnosis must never fail loudly
+        return {**explanation, "install_feature": fix_feature,
+                "install_label": allowed.get(fix_feature or "", ""), "source": "ai" if p.name != "offline" else "rules"}
+
+    class FixRequest(BaseModel):
+        feature: str = Field(max_length=40)
+        error_id: str = Field(default="", max_length=20)
+        note: str = Field(default="", max_length=300)
+
+    @app.post("/api/fixes", dependencies=[Depends(admin)])
+    def request_fix(r: FixRequest):
+        if r.feature not in doctor.FEATURES:
+            raise AppError("unknown_feature", "That can't be installed from here.")
+        if doctor.feature_status(r.feature)["ok"]:
+            return {"status": "already_ok"}
+        dup = store.one("SELECT id FROM fix_requests WHERE feature=? AND status IN ('pending','installing')", (r.feature,))
+        if dup:
+            return {"id": dup["id"], "duplicate": True}
+        rid = store.exec("INSERT INTO fix_requests(feature,error_id,note,created_at) VALUES(?,?,?,?)",
+                         (r.feature, r.error_id, r.note, store.now()))
+        events.emit("fix_request", f"Install requested: {doctor.FEATURES[r.feature]['label']}", fix_id=rid)
+        return {"id": rid}
+
+    @app.get("/api/fixes", dependencies=[Depends(admin)])
+    def my_fixes():
+        return store.rows("SELECT id,feature,status,result,created_at,decided_at FROM fix_requests ORDER BY id DESC LIMIT 20")
+
+    @app.get("/api/platform/system", dependencies=[Depends(platform)])
+    def system():
+        return {**doctor.report(), "errors": errlog.recent(30), "installing": installer.busy,
+                "fixes": store.rows("SELECT * FROM fix_requests ORDER BY id DESC LIMIT 30")}
+
+    class FixDecision(BaseModel):
+        approve: bool
+        note: str = Field(default="", max_length=300)
+
+    def _finish_install(rid):
+        def done(fid, ok, detail, log_text):
+            store.exec("UPDATE fix_requests SET status=?, result=?, log=?, decided_at=? WHERE id=?",
+                       ("installed" if ok else "failed", detail, log_text, store.now(), rid))
+        return done
+
+    @app.post("/api/platform/fixes/{rid}", dependencies=[Depends(platform)])
+    def decide_fix(rid: int, d: FixDecision):
+        req = store.one("SELECT * FROM fix_requests WHERE id=?", (rid,))
+        if not req:
+            raise AppError("not_found", "That request no longer exists.", status=404)
+        if req["status"] != "pending":
+            raise AppError("conflict", f"That request is already {req['status']}.", status=409)
+        if not d.approve:
+            store.exec("UPDATE fix_requests SET status='rejected', result=?, decided_at=? WHERE id=?",
+                       (d.note or "Rejected by admin", store.now(), rid))
+            events.emit("install_failed", f"Install of {doctor.FEATURES[req['feature']]['label']} was declined")
+            return {"status": "rejected"}
+        store.exec("UPDATE fix_requests SET status='installing' WHERE id=?", (rid,))  # before start: no race
+        try:
+            installer.start(req["feature"], _finish_install(rid))
+        except AppError:
+            store.exec("UPDATE fix_requests SET status='pending' WHERE id=?", (rid,))
+            raise
+        return {"status": "installing"}
+
+    @app.post("/api/platform/install/{feature}", dependencies=[Depends(platform)])
+    def admin_install(feature: str):
+        rid = store.exec("INSERT INTO fix_requests(feature,note,status,created_at) VALUES(?,?,?,?)",
+                         (feature, "started by admin", "installing", store.now()))
+        try:
+            installer.start(feature, _finish_install(rid))
+        except AppError:
+            store.exec("DELETE FROM fix_requests WHERE id=?", (rid,))
+            raise
+        return {"id": rid, "status": "installing"}
 
     # ------------------------------------------------------------------ model catalog + requests
     @app.get("/api/catalog", dependencies=[Depends(admin)])
@@ -262,8 +380,12 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 chunks = ingest.chunk(kind, blocks)
                 if not chunks:
                     raise ingest.UnsupportedFile("no readable text found")
+            except AppError as e:
+                errors.append({"file": f.filename, "error": e.message, "hint": e.hint, "fix": e.fix})
+                continue
             except Exception as e:
-                errors.append({"file": f.filename, "error": str(e)})
+                errors.append({"file": f.filename, "error": f"couldn't read this file ({type(e).__name__})",
+                               "hint": "It may be damaged or password-protected. Try saving it again."})
                 continue
             did = store.exec("INSERT INTO documents(name,kind,chars,visibility,created_at) VALUES(?,?,?,?,?)",
                              (f.filename, kind, sum(map(len, chunks)), visibility, store.now()))
@@ -289,7 +411,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         try:
             n = generate(store, provider())
         except ProviderError as e:
-            raise HTTPException(502, str(e))
+            raise AppError("provider_error", "The AI provider couldn't generate examples right now.",
+                           hint=str(e), status=502, fix={"type": "diagnose"})
         events.emit("info", f"Generated {n} question/answer pairs for review")
         return {"added": n}
 
@@ -367,7 +490,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             return answer(store, provider(), a.question, audience=a.audience, channel="playground",
                           user_ref="admin", conversation_id=a.conversation_id)
         except ProviderError as e:
-            raise HTTPException(502, str(e))
+            raise AppError("provider_error", "The AI provider didn't answer.", hint=str(e), status=502,
+                           fix={"type": "diagnose"})
 
     class PublicAsk(BaseModel):
         question: str = Field(min_length=1, max_length=1000)
@@ -505,6 +629,24 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         return {"answer": text, "data": s}
 
     return app
+
+
+def _rule_based(err: dict) -> dict:
+    code = err.get("code") or ""
+    texts = {
+        "missing_dependency": ("A part this feature needs isn't installed on the server yet. Nothing is broken; "
+                               "only this feature is switched off.",
+                               ["Ask your admin to approve the install", "You'll get a notification when it's ready"]),
+        "provider_error": ("The AI provider didn't answer as expected. This is usually a wrong or expired API key, "
+                           "a model your account can't use, or a short outage on their side.",
+                           ["Check the key in Connect model", "Try another model", "Try again in a minute"]),
+        "rate_limited": ("Too many messages arrived at once, so the app is pausing briefly to protect itself.",
+                         ["Wait a minute and try again"]),
+        "internal": ("Something unexpected happened on the server. The app kept running and the error was logged.",
+                     ["Try again", "If it repeats, send the error id to your admin"]),
+    }
+    exp, steps = texts.get(code, ("The app couldn't finish that action.", ["Try again", "Contact your admin if it repeats"]))
+    return {"explanation": exp, "steps": steps}
 
 
 def _first_secret(store: Store) -> str:

@@ -210,3 +210,64 @@ def test_openai_compatible_provider_call(monkeypatch):
     monkeypatch.setattr("bizbot.providers.httpx.post", fake_post)
     out = Provider("openai_compatible", "m", "k", base_url="https://api.example.com/v1/").complete("s", "u")
     assert out == "hi" and seen["url"] == "https://api.example.com/v1/chat/completions" and seen["auth"] == "Bearer k"
+
+
+def test_errors_have_one_friendly_shape(client):
+    r = client.post("/api/chat", headers=H, json={"question": ""})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "invalid_input"
+    r = client.get("/api/status")
+    assert r.json()["error"]["code"] == "unauthorized"
+
+
+def test_unexpected_crash_is_caught_and_app_keeps_running(client, monkeypatch):
+    import bizbot.app as appmod
+    monkeypatch.setattr(appmod, "answer", lambda *a, **k: 1 / 0)
+    c2 = TestClient(client.app, raise_server_exceptions=False)
+    r = c2.post("/api/chat", headers=H, json={"question": "hi"})
+    body = r.json()["error"]
+    assert r.status_code == 500 and body["code"] == "internal" and body["error_id"].startswith("e-")
+    assert "ZeroDivisionError" not in body["message"] and "Traceback" not in r.text  # no internals leak
+    assert c2.get("/api/status", headers=H).status_code == 200  # still running
+    sysinfo = c2.get("/api/platform/system", headers=P).json()
+    assert any(e["error_id"] == body["error_id"] for e in sysinfo["errors"])
+    d = c2.post("/api/diagnose", headers=H, json={"error_id": body["error_id"]}).json()
+    assert d["explanation"] and d["source"] == "rules"
+
+
+def test_missing_package_disables_feature_not_app(client, monkeypatch):
+    from bizbot import doctor
+    real = doctor.module_ok
+    monkeypatch.setattr(doctor, "module_ok", lambda m: False if m == "pypdf" else real(m))
+    r = client.post("/api/documents", headers=H, files=[("files", ("a.pdf", b"%PDF-1.4"))]).json()
+    err = r["errors"][0]
+    assert "isn't available" in err["error"] and err["fix"] == {"type": "install", "feature": "pdf"}
+    assert client.post("/api/chat", headers=H, json={"question": "opening hours"}).status_code == 200
+
+
+def test_install_requires_admin_approval_and_allowlist(client, monkeypatch):
+    from bizbot import doctor
+    monkeypatch.setattr(doctor, "module_ok", lambda m: m != "pypdf")
+    assert client.post("/api/fixes", headers=H, json={"feature": "rm -rf /"}).status_code == 400
+    rid = client.post("/api/fixes", headers=H, json={"feature": "pdf"}).json()["id"]
+    assert client.post(f"/api/platform/fixes/{rid}", headers=H, json={"approve": True}).status_code == 401
+    ran = []
+    monkeypatch.setattr(doctor.Installer, "start", lambda self, fid, done: (ran.append(fid), done(fid, True, "ok", "")))
+    assert client.post(f"/api/platform/fixes/{rid}", headers=P, json={"approve": True}).json()["status"] == "installing"
+    assert ran == ["pdf"]
+    assert client.get("/api/fixes", headers=H).json()[0]["status"] == "installed"
+
+
+def test_installer_rolls_back_when_verification_fails(monkeypatch):
+    from bizbot import doctor
+    calls, done = [], []
+    inst = doctor.Installer(lambda *a, **k: None)
+    freezes = iter([{"a"}, {"a", "badpkg"}])
+    monkeypatch.setattr(inst, "_freeze", lambda: next(freezes))
+    monkeypatch.setattr(inst, "_problems", lambda: set())
+    class R:  # pip install succeeds, import probe fails
+        def __init__(self, rc): self.returncode, self.stdout, self.stderr = rc, "", ""
+    monkeypatch.setattr(inst, "_pip", lambda *a, **k: (calls.append(a), R(0))[1])
+    monkeypatch.setattr(doctor.subprocess, "run", lambda *a, **k: R(1))
+    inst._run("pdf", lambda fid, ok, detail, log: done.append((ok, detail)))
+    assert ("uninstall", "-y", "badpkg") in calls
+    assert done[0][0] is False and "removed again" in done[0][1]

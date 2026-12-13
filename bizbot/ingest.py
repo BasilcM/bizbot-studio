@@ -7,6 +7,8 @@ import io
 import re
 from pathlib import Path
 
+from .doctor import require
+
 SUPPORTED = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md"}
 MAX_BYTES = 10 * 1024 * 1024
 
@@ -37,6 +39,7 @@ def parse(name: str, data: bytes) -> tuple[str, list[str]]:
         rows = list(csv.reader(io.StringIO(data.decode("utf-8-sig", errors="replace"))))
         return "table", _rows_to_text(rows[0], rows[1:]) if rows else []
     if ext == ".xlsx":
+        require("xlsx")
         from openpyxl import load_workbook
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         blocks = []
@@ -47,6 +50,7 @@ def parse(name: str, data: bytes) -> tuple[str, list[str]]:
                 blocks += [f"[{ws.title}] {line}" for line in _rows_to_text(rows[0], rows[1:])]
         return "table", blocks
     if ext == ".docx":
+        require("docx")
         import docx
         d = docx.Document(io.BytesIO(data))
         text = "\n".join(p.text for p in d.paragraphs)
@@ -55,6 +59,7 @@ def parse(name: str, data: bytes) -> tuple[str, list[str]]:
             if rows:
                 text += "\n" + "\n".join(_rows_to_text(rows[0], rows[1:]))
         return "text", [text]
+    require("pdf")
     from pypdf import PdfReader  # .pdf
     reader = PdfReader(io.BytesIO(data))
     return "text", ["\n".join(p.extract_text() or "" for p in reader.pages)]
