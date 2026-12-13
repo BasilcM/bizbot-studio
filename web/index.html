@@ -9,7 +9,7 @@
 :root{--bg:#f6f7f9;--card:#fff;--ink:#14171f;--muted:#5b6474;--line:#e3e6eb;--acc:#0f766e;--acc-soft:#e6f4f2;--warn:#b45309;--bad:#b91c1c;--good:#15803d;--r:10px}
 *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
 .app{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
-nav{background:#101418;color:#cfd6df;padding:22px 14px;display:flex;flex-direction:column;gap:4px}
+nav{background:#101418;color:#cfd6df;padding:22px 14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;overflow-y:auto}
 nav .brand{font-weight:700;color:#fff;font-size:18px;padding:0 10px 4px}nav .tag{font-size:12px;color:#8a95a5;padding:0 10px 18px}
 nav button{all:unset;cursor:pointer;padding:9px 10px;border-radius:8px;display:flex;gap:10px;align-items:center;font-size:14px}
 nav button:hover{background:#1c232b}nav button.on{background:#0f766e;color:#fff}
@@ -41,6 +41,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 .banner{background:#fff7e6;border:1px solid #f5d48a;color:#7a4b00;padding:10px 14px;border-radius:8px;margin-bottom:18px;font-size:14px}
 code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{display:none}
 .muted{color:var(--muted);font-size:13px}
+.trial{margin-top:auto;background:#17202a;border:1px solid #2b3a48;border-radius:10px;padding:12px;font-size:12.5px;color:#aab4c1;line-height:1.45}
+.trial b{display:flex;align-items:center;gap:6px;color:#fff;font-size:13px;margin-bottom:4px}.trial b i{background:#f2b443;color:#1b1300;font-style:normal;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:99px}
+.trial a{display:block;margin-top:8px;text-align:center;background:var(--acc);color:#fff;text-decoration:none;border-radius:7px;padding:7px;font-weight:600}.trial-m{display:none;gap:8px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:16px;font-size:13px;color:var(--muted)}.trial-m b{color:var(--ink)}.trial-m a{color:var(--acc);font-weight:600}
+.trial a.sec{background:none;color:#9fd8d0;padding:4px;margin-top:2px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:6px}
 .tile{all:unset;box-sizing:border-box;cursor:pointer;border:1.5px solid var(--line);border-radius:10px;padding:12px 14px;background:#fff;min-height:58px;display:flex;flex-direction:column;justify-content:center;gap:2px}
 .tile:hover{border-color:#9fb4b2}.tile:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -50,7 +54,7 @@ code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{d
 .modal{background:#fff;border-radius:14px;max-width:520px;width:100%;padding:22px;box-shadow:0 20px 60px #0005}
 .modal h2{display:flex;gap:10px;align-items:center;font-size:18px}.modal .ico{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#fee2e2;color:var(--bad);font-weight:700;flex:none}
 .modal .ico.info{background:var(--acc-soft);color:var(--acc)}.modal details{margin-top:12px;font-size:13px;color:var(--muted)}.modal .ai{background:#f6f7f9;border-radius:8px;padding:12px;margin-top:12px;font-size:14px}
-@media(max-width:800px){.app{grid-template-columns:1fr}nav{flex-direction:row;overflow:auto}nav .tag,nav .foot,nav .sep{display:none}.g2,.g4{grid-template-columns:1fr}main{padding:18px}}
+@media(max-width:800px){.app{grid-template-columns:1fr}nav{flex-direction:row;overflow:auto;position:static;height:auto}nav .tag,nav .foot,nav .sep,nav .trial{display:none!important}.trial-m:not(.hide){display:flex}.g2,.g4{grid-template-columns:1fr}main{padding:18px}}
 </style>
 </head>
 <body>
@@ -68,10 +72,11 @@ code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{d
   <button data-v="dash"><span class="n">▤</span>Dashboard &amp; logs</button>
   <div class="sep"></div>
   <button data-v="platform"><span class="n">★</span>Admin: system <span class="pill warn" id="reqBadge" style="margin-left:auto;display:none"></span></button>
-  <div class="foot" id="foot">v0.1 · open source</div>
+  <div class="trial hide" id="trialCard"><b>Trial version <i>FREE</i></b>Runs in your browser on a sample bakery. Nothing you type is sent anywhere.<a href="https://github.com/BasilcM/bizbot-studio#install" target="_blank" rel="noopener">Install the full version</a><a class="sec" href="https://basilchackomathew.com/blog/bizbot-studio/" target="_blank" rel="noopener">How it works →</a></div>
+  <div class="foot" id="foot">v0.2 · open source</div>
 </nav>
 <main>
-  <div class="banner hide" id="demoBanner">Demo mode: everything runs in your browser on sample bakery data, and nothing is sent anywhere. To use real API keys, WhatsApp and training, <a href="https://github.com/BasilcM/bizbot-studio#install" target="_blank" rel="noopener">install BizBot Studio</a> (free, open source) · <a href="https://basilchackomathew.com/blog/bizbot-studio/" target="_blank" rel="noopener">how it works</a></div>
+  <div class="trial-m hide" id="trialM"><b>Trial version</b> · sample data, runs in your browser · <a href="https://github.com/BasilcM/bizbot-studio#install" target="_blank" rel="noopener">Install the full version</a></div>
 
   <section data-view="connect">
     <h1>Connect your AI model</h1><p class="sub">Paste a key from the provider you already use. It's tested, encrypted and never shown again.</p>
@@ -354,7 +359,7 @@ const Mock={state:null,onEvent:null,
  async handle(method,path,body){const S=this.state,id=()=>++S.nid;await new Promise(r=>setTimeout(r,120));
   if(path==='/api/status')return{business_name:S.biz,provider:S.prov,documents:S.docs.length,chunks:S.docs.reduce((a,d)=>a+d.chunks.length,0),rules:S.rules.length,dataset:S.ds.length,approved:S.ds.filter(x=>x.approved).length,whatsapp_connected:S.wa};
   if(path==='/api/business'){S.biz=body.name;return{ok:1}}
-  if(path==='/api/connect'){const p=S.cat.find(x=>x.id===body.provider);if(!p)throw new Error('unknown provider; request it from the admin');if(p.needs_key&&!body.api_key)throw apiError({code:'invalid_input',message:'Paste your API key first.',hint:'Demo mode never sends or stores it.'},400);S.prov={name:p.id,model:body.model,key_hint:p.needs_key?'demo (not checked)':''};return{provider:p.id,model:body.model,note:p.needs_key?`Demo: ${p.label} selected. Your key was not sent or checked here; run the server to use it for real.`:''}}
+  if(path==='/api/connect'){const p=S.cat.find(x=>x.id===body.provider);if(!p)throw new Error('unknown provider; request it from the admin');if(p.needs_key&&!body.api_key)throw apiError({code:'invalid_input',message:'Paste your API key first.',hint:'The trial version never sends or stores it.'},400);S.prov={name:p.id,model:body.model,key_hint:p.needs_key?'demo (not checked)':''};return{provider:p.id,model:body.model,note:p.needs_key?`Trial: ${p.label} selected. Your key was not sent or checked; install the full version to use it for real.`:''}}
   if(path==='/api/catalog')return S.cat.filter(p=>p.models.some(m=>m.enabled)).map(p=>({id:p.id,label:p.label,needs_key:p.needs_key,models:p.models.filter(m=>m.enabled).map(m=>({id:m.id,label:m.label}))}));
   if(path==='/api/model_requests'&&method==='GET')return[...S.reqs].reverse();
   if(path==='/api/model_requests'){const d=S.reqs.find(r=>r.status==='pending'&&r.kind===body.kind&&r.provider.toLowerCase()===body.provider.toLowerCase()&&(r.model||'').toLowerCase()===(body.model||'').toLowerCase());if(d)return{id:d.id,duplicate:true};
@@ -377,7 +382,7 @@ const Mock={state:null,onEvent:null,
   if(path==='/api/documents'){const miss=body.files.filter(n=>/\.docx$/i.test(n)&&!S.feats.find(f=>f.id==='docx').ok);
    if(miss.length){const e={error_id:'e-'+Math.random().toString(16).slice(2,10),code:'missing_dependency',message:"Reading Word files isn't available on this server yet.",fix:{type:'install',feature:'docx'},ts:Date.now()/1000};S.errs.unshift(e);
     body.files=body.files.filter(n=>!miss.includes(n));if(!body.files.length)throw apiError({...e,hint:'Missing package: docx. An admin can install it from System health.'},503)}
-   body.files.forEach(n=>S.docs.push({id:id(),name:n,kind:'text',visibility:body.visibility,chunks:['(demo mode does not read file contents)']}));this.emit(`Indexed ${body.files.length} file(s)`);return{added:[],errors:[]}}
+   body.files.forEach(n=>S.docs.push({id:id(),name:n,kind:'text',visibility:body.visibility,chunks:['(the trial version does not read file contents)']}));this.emit(`Indexed ${body.files.length} file(s)`);return{added:[],errors:[]}}
   if(path.startsWith('/api/documents/')){S.docs=S.docs.filter(d=>d.id!=+path.split('/').pop());return{ok:1}}
   if(path==='/api/dataset/generate'){let n=0;S.docs.forEach(d=>d.chunks.forEach(c=>{const m=c.match(/item: (.+?); price_inr: (\d+)/);if(m){S.ds.push({id:id(),question:`How much is the ${m[1]}?`,answer:`The ${m[1]} costs Rs ${m[2]}.`,source:d.name,approved:0});n++}else if(d.visibility==='public'){const t=c.split(':')[0];S.ds.push({id:id(),question:`Tell me about ${t.toLowerCase()}.`,answer:c.slice(t.length+1).trim(),source:d.name,approved:0});n++}}));return{added:n}}
   if(path==='/api/dataset')return[...S.ds].reverse();
@@ -397,10 +402,10 @@ const Mock={state:null,onEvent:null,
    return{conversations:S.convs.length,messages:asks.length,by_channel:asks.length?{playground:asks.length}:{},avg_latency_ms:asks.length?140:null,thumbs_up:S.fb.filter(f=>f.rating>0).length,thumbs_down:S.fb.filter(f=>f.rating<0).length,top_topics:Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,8),unanswered:un}}
   if(path.startsWith('/api/logs'))return[...S.msgs].reverse().map(m=>({...m,rating:(S.fb.find(f=>f.message_id===m.id)||{}).rating}));
   if(path==='/api/admin/ask'){const s=await this.handle('GET','/api/admin/summary');return{answer:`${s.messages} customer messages in ${s.conversations} conversations. Top topics: ${s.top_topics.slice(0,5).map(t=>t[0]).join(', ')||'none yet'}. Feedback: ${s.thumbs_up} helpful, ${s.thumbs_down} wrong. Unanswered questions: ${s.unanswered.length}.`}}
-  throw new Error('not available in demo mode')}};
+  throw new Error('not available in the trial version')}};
 
 (async function boot(){TOKEN=store('bizbot_token')||'';PTOKEN=store('bizbot_platform')||'';
-  try{const r=await fetch('/healthz');if(!r.ok)throw 0;const j=await r.json();if(!j.ok)throw 0}catch(e){DEMO=true;Mock.init();$('#demoBanner').classList.remove('hide');$('#foot').textContent='v0.1 · demo mode'}
+  try{const r=await fetch('/healthz');if(!r.ok)throw 0;const j=await r.json();if(!j.ok)throw 0}catch(e){DEMO=true;Mock.init();$('#trialCard').classList.remove('hide');$('#trialM').classList.remove('hide');$('#foot').classList.add('hide');0}
   listen();show('connect')})();
 </script>
 </body>

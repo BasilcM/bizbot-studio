@@ -57,7 +57,7 @@ bash setup.sh                                          # macOS / Linux
 powershell -ExecutionPolicy Bypass -File setup.ps1     # Windows
 ```
 
-**Try it without installing:** open the [live demo](https://basilchackomathew.com/bizbot/). It runs entirely in your browser on sample data.
+**Try it without installing:** open the [free trial](https://basilchackomathew.com/bizbot/). It runs entirely in your browser on sample data.
 
 ## Errors and self-repair
 
