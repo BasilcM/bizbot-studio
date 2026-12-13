@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BizBot Studio</title>
+<meta name="claude:search" content="A dashboard for building a business customer-service chatbot without code: connect an AI model, upload documents, review generated training examples, set rules, connect a website widget or WhatsApp, and test chat. Dark sidebar with numbered steps and a teal accent. Runs a demo on sample bakery data. Also called a chatbot builder or admin console.">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#14171f;--muted:#5b6474;--line:#e3e6eb;--acc:#0f766e;--acc-soft:#e6f4f2;--warn:#b45309;--bad:#b91c1c;--good:#15803d;--r:10px}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+.app{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
+nav{background:#101418;color:#cfd6df;padding:22px 14px;display:flex;flex-direction:column;gap:4px}
+nav .brand{font-weight:700;color:#fff;font-size:18px;padding:0 10px 4px}nav .tag{font-size:12px;color:#8a95a5;padding:0 10px 18px}
+nav button{all:unset;cursor:pointer;padding:9px 10px;border-radius:8px;display:flex;gap:10px;align-items:center;font-size:14px}
+nav button:hover{background:#1c232b}nav button.on{background:#0f766e;color:#fff}
+nav .n{width:20px;height:20px;border-radius:50%;border:1px solid #4b5563;font-size:11px;display:grid;place-items:center}
+nav button.on .n{border-color:#fff}nav .sep{height:1px;background:#252d36;margin:10px 4px}
+nav .foot{margin-top:auto;font-size:12px;color:#7b8594;padding:10px}
+main{padding:28px 36px;max-width:1080px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 12px}.sub{color:var(--muted);margin:0 0 22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;margin-bottom:16px}
+.grid{display:grid;gap:16px}.g2{grid-template-columns:1fr 1fr}.g4{grid-template-columns:repeat(4,1fr)}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+textarea{min-height:70px;resize:vertical}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;font:inherit;cursor:pointer}
+.btn.ghost{background:#fff;color:var(--acc)}.btn.sm{padding:5px 10px;font-size:13px}.btn:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.right{margin-left:auto}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;background:var(--acc-soft);color:var(--acc)}
+.pill.gray{background:#eef0f3;color:var(--muted)}.pill.warn{background:#fef3c7;color:var(--warn)}.pill.bad{background:#fee2e2;color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:500;font-size:12px}
+.drop{border:2px dashed #c9d0d9;border-radius:var(--r);padding:28px;text-align:center;color:var(--muted);cursor:pointer}
+.drop.over{border-color:var(--acc);background:var(--acc-soft)}
+.stat{font-size:26px;font-weight:700}.stat-l{font-size:12px;color:var(--muted)}
+.bar{height:8px;background:#eef0f3;border-radius:99px;overflow:hidden}.bar>i{display:block;height:100%;background:var(--acc);transition:width .4s}
+.chat{height:380px;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:4px}
+.msg{max-width:80%;padding:10px 13px;border-radius:12px;white-space:pre-wrap}.msg.u{align-self:flex-end;background:var(--acc);color:#fff}.msg.b{background:#f1f3f6}
+.src{font-size:12px;color:var(--muted);margin-top:6px}.fb button{all:unset;cursor:pointer;font-size:12px;color:var(--muted);margin-right:10px}
+.toasts{position:fixed;right:18px;bottom:18px;display:flex;flex-direction:column;gap:8px;z-index:9}
+.toast{background:#101418;color:#fff;padding:10px 14px;border-radius:8px;font-size:14px;max-width:340px;box-shadow:0 4px 18px #0003}
+.banner{background:#fff7e6;border:1px solid #f5d48a;color:#7a4b00;padding:10px 14px;border-radius:8px;margin-bottom:18px;font-size:14px}
+code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:13px}.hide{display:none}
+.muted{color:var(--muted);font-size:13px}
+@media(max-width:800px){.app{grid-template-columns:1fr}nav{flex-direction:row;overflow:auto}nav .tag,nav .foot,nav .sep{display:none}.g2,.g4{grid-template-columns:1fr}main{padding:18px}}
+</style>
+</head>
+<body>
+<div class="app">
+<nav>
+  <div class="brand">BizBot Studio</div>
+  <div class="tag">Your business chatbot, no code</div>
+  <button data-v="connect"><span class="n">1</span>Connect model</button>
+  <button data-v="data"><span class="n">2</span>Upload data</button>
+  <button data-v="train"><span class="n">3</span>Dataset &amp; training</button>
+  <button data-v="rules"><span class="n">4</span>Rules &amp; memory</button>
+  <button data-v="channels"><span class="n">5</span>Channels</button>
+  <div class="sep"></div>
+  <button data-v="play"><span class="n">›</span>Test chat</button>
+  <button data-v="dash"><span class="n">▤</span>Dashboard &amp; logs</button>
+  <div class="foot" id="foot">v0.1 · open source</div>
+</nav>
+<main>
+  <div class="banner hide" id="demoBanner">Demo mode: no server is connected, so everything runs in your browser on sample bakery data. Nothing is sent anywhere. Run the repo locally to use real API keys, WhatsApp and training.</div>
+
+  <section data-view="connect">
+    <h1>Connect your AI model</h1><p class="sub">Paste a key from the provider you already use. It's tested, encrypted and never shown again.</p>
+    <div class="card">
+      <label>Business name</label><div class="row"><input id="bizName" placeholder="e.g. Malabar Bakes" style="flex:1"><button class="btn ghost" onclick="saveBiz()">Save</button></div>
+    </div>
+    <div class="card">
+      <div class="grid g2">
+        <div><label>Provider</label><select id="prov"><option value="offline">Offline demo (no key)</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic Claude</option><option value="gemini">Google Gemini</option></select></div>
+        <div><label>Model</label><input id="model" placeholder="leave blank for the default"></div>
+      </div>
+      <label>API key</label><input id="key" type="password" autocomplete="off" placeholder="sk-… / sk-ant-… / AIza…">
+      <div class="row" style="margin-top:14px"><button class="btn" id="connectBtn" onclick="connect()">Test &amp; connect</button><span id="connState" class="muted"></span></div>
+    </div>
+    <div class="card"><h2>Current connection</h2><div id="connCurrent" class="muted">Loading…</div></div>
+  </section>
+
+  <section data-view="data" class="hide">
+    <h1>Upload your business data</h1><p class="sub">PDF, Word, Excel, CSV, text or Markdown. Mark staff-only files as internal: customers never see them.</p>
+    <div class="card">
+      <div class="drop" id="drop">Drop files here or click to choose<br><span class="muted">.pdf .docx .xlsx .csv .txt .md · up to 10 MB each</span></div>
+      <input type="file" id="files" multiple class="hide" accept=".pdf,.docx,.xlsx,.csv,.txt,.md">
+      <div class="row" style="margin-top:12px"><label style="margin:0">Visibility</label><select id="vis" style="width:auto"><option value="public">Public: customers can be told this</option><option value="internal">Internal: staff only</option></select></div>
+    </div>
+    <div class="card"><h2>Documents</h2><table><thead><tr><th>Name</th><th>Type</th><th>Chunks</th><th>Visibility</th><th></th></tr></thead><tbody id="docs"></tbody></table></div>
+  </section>
+
+  <section data-view="train" class="hide">
+    <h1>Dataset &amp; training</h1><p class="sub">The model reads your data and writes customer questions with answers. You approve them, then train. You'll get a notification when it finishes.</p>
+    <div class="card row"><button class="btn" onclick="genDataset()" id="genBtn">Generate questions from my data</button><button class="btn ghost" onclick="approveAll()">Approve all</button><button class="btn right" onclick="train()" id="trainBtn">Start training</button></div>
+    <div class="card hide" id="jobCard"><h2>Training job</h2><div class="row"><span id="jobLabel">…</span><span class="right muted" id="jobPct"></span></div><div class="bar" style="margin-top:8px"><i id="jobBar" style="width:0"></i></div><div id="jobResult" class="muted" style="margin-top:10px"></div></div>
+    <div class="card"><h2>Examples <span class="pill gray" id="dsCount">0</span></h2><table><thead><tr><th style="width:38%">Question</th><th>Answer</th><th>Source</th><th>Use</th></tr></thead><tbody id="ds"></tbody></table></div>
+  </section>
+
+  <section data-view="rules" class="hide">
+    <h1>Rules &amp; memory</h1><p class="sub">Tell the bot how to behave, in plain words. Rules apply from the very next message, no retraining.</p>
+    <div class="card"><label>New rule</label><textarea id="rule" placeholder="e.g. Always mention free delivery above Rs 800. Never promise delivery times for custom cakes."></textarea><div style="margin-top:10px"><button class="btn" onclick="addRule()">Add rule</button></div></div>
+    <div class="card"><h2>Active rules</h2><table><tbody id="rules"></tbody></table></div>
+  </section>
+
+  <section data-view="channels" class="hide">
+    <h1>Channels</h1><p class="sub">Where your customers talk to the bot.</p>
+    <div class="card"><h2>Website widget</h2><p class="muted">Paste this before <code>&lt;/body&gt;</code> on your site:</p><pre id="embed" style="background:#101418;color:#e5e7eb;padding:12px;border-radius:8px;overflow:auto;font-size:13px"></pre></div>
+    <div class="card"><h2>WhatsApp Business <span class="pill gray" id="waState">not connected</span></h2>
+      <p class="muted">From your Meta app (WhatsApp → API setup). Meta allows business-specific assistants like this one (support, orders, bookings), not general-purpose chatbots.</p>
+      <div class="grid g2"><div><label>Phone number ID</label><input id="waPhone"></div><div><label>Permanent access token</label><input id="waToken" type="password"></div>
+      <div><label>App secret</label><input id="waSecret" type="password"></div><div><label>Webhook verify token (any string you choose)</label><input id="waVerify"></div></div>
+      <div class="row" style="margin-top:14px"><button class="btn" onclick="saveWA()">Save WhatsApp</button><span class="muted">Webhook URL: <code id="waUrl"></code></span></div>
+    </div>
+  </section>
+
+  <section data-view="play" class="hide">
+    <h1>Test chat</h1><p class="sub">Talk to your bot exactly as a customer would, or switch to staff view to include internal documents.</p>
+    <div class="card"><div class="row" style="margin-bottom:10px"><label style="margin:0">View as</label><select id="aud" style="width:auto"><option value="public">Customer</option><option value="internal">Staff</option></select><button class="btn ghost sm right" onclick="newChat()">New conversation</button></div>
+      <div class="chat" id="chat"></div>
+      <div class="row" style="margin-top:12px"><input id="q" placeholder="Ask something a customer would ask…" style="flex:1" onkeydown="if(event.key==='Enter')ask()"><button class="btn" onclick="ask()">Send</button></div>
+      <div class="row muted" style="margin-top:8px">Try: <a href="#" onclick="tryQ('Do you deliver on Sunday and is it free?')">delivery</a> · <a href="#" onclick="tryQ('How much is the eggless plum cake?')">plum cake price</a> · <a href="#" onclick="tryQ('Can I cancel my custom cake order?')">cancellation</a> · <a href="#" onclick="tryQ('What is the staff discount?')">staff discount</a></div>
+    </div>
+  </section>
+
+  <section data-view="dash" class="hide">
+    <h1>Dashboard &amp; logs</h1><p class="sub">What customers ask, what the bot couldn't answer, and every conversation.</p>
+    <div class="grid g4" id="stats"></div>
+    <div class="grid g2">
+      <div class="card"><h2>Ask about your bot</h2><div class="row"><input id="aq" placeholder="What are customers asking about most?" style="flex:1" onkeydown="if(event.key==='Enter')adminAsk()"><button class="btn" onclick="adminAsk()">Ask</button></div><div id="aa" style="margin-top:12px"></div></div>
+      <div class="card"><h2>Couldn't answer</h2><div id="unans" class="muted">Nothing yet.</div><h2 style="margin-top:16px">Top topics</h2><div id="topics" class="row"></div></div>
+    </div>
+    <div class="card"><h2>Conversation log</h2><table><thead><tr><th>When</th><th>Channel</th><th>Who</th><th>Message</th><th>Feedback</th><th></th></tr></thead><tbody id="logs"></tbody></table></div>
+  </section>
+</main>
+</div>
+<div class="toasts" id="toasts"></div>
+
+<script>
+let DEMO=false, TOKEN='', convId=null, lastEvent=0;
+const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;$('#toasts').append(d);setTimeout(()=>d.remove(),5000)}
+
+async function api(method,path,body,isForm){
+  if(DEMO) return Mock.handle(method,path,body);
+  const r=await fetch(path,{method,headers:isForm?{'X-Admin-Token':TOKEN}:{'Content-Type':'application/json','X-Admin-Token':TOKEN},body:isForm?body:(body?JSON.stringify(body):undefined)});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401){const t=prompt('Admin token (printed when the server started):');if(!t)throw new Error('admin token required');TOKEN=t;store('bizbot_token',TOKEN);return api(method,path,body,isForm)}
+  if(!r.ok) throw new Error(j.detail||r.statusText);
+  return j;
+}
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.v));
+function show(v){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));document.querySelectorAll('section').forEach(s=>s.classList.toggle('hide',s.dataset.view!==v));({connect:loadStatus,data:loadDocs,train:loadDataset,rules:loadRules,channels:loadChannels,dash:loadDash}[v]||(()=>{}))()}
+
+async function loadStatus(){const s=await api('GET','/api/status');$('#bizName').value=s.business_name||'';
+  $('#connCurrent').innerHTML=`<span class="pill">${esc(s.provider.name)}</span> ${esc(s.provider.model)} ${s.provider.key_hint?'<span class="muted">key '+esc(s.provider.key_hint)+'</span>':''}<br><span class="muted">${s.documents} documents · ${s.chunks} chunks · ${s.approved}/${s.dataset} examples approved · ${s.rules} rules</span>`;
+  $('#prov').value=s.provider.name}
+async function saveBiz(){await api('POST','/api/business',{name:$('#bizName').value});toast('Saved')}
+async function connect(){const b=$('#connectBtn');b.disabled=true;$('#connState').textContent='Testing…';
+  try{const r=await api('POST','/api/connect',{provider:$('#prov').value,model:$('#model').value,api_key:$('#key').value});$('#key').value='';$('#connState').textContent='';toast(`Connected: ${r.provider} (${r.model})`);loadStatus()}
+  catch(e){$('#connState').textContent=e.message}b.disabled=false}
+
+const drop=$('#drop');drop.onclick=()=>$('#files').click();$('#files').onchange=e=>upload(e.target.files);
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)};
+async function upload(files){if(!files.length)return;const f=new FormData();[...files].forEach(x=>f.append('files',x));f.append('visibility',$('#vis').value);
+  try{const r=await api('POST','/api/documents',DEMO?{files:[...files].map(x=>x.name),visibility:$('#vis').value}:f,true);r.errors.forEach(e=>toast(`${e.file}: ${e.error}`));loadDocs()}catch(e){toast(e.message)}}
+async function loadDocs(){const d=await api('GET','/api/documents');$('#docs').innerHTML=d.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.kind}</td><td>${x.chunks}</td><td><span class="pill ${x.visibility==='internal'?'warn':''}">${x.visibility}</span></td><td><button class="btn ghost sm" onclick="delDoc(${x.id})">Remove</button></td></tr>`).join('')||'<tr><td colspan=5 class="muted">No documents yet.</td></tr>'}
+async function delDoc(id){await api('DELETE','/api/documents/'+id);loadDocs()}
+
+async function genDataset(){const b=$('#genBtn');b.disabled=true;b.textContent='Reading your data…';try{const r=await api('POST','/api/dataset/generate');toast(`${r.added} examples created. Review them below.`);loadDataset()}catch(e){toast(e.message)}b.disabled=false;b.textContent='Generate questions from my data'}
+async function loadDataset(){const d=await api('GET','/api/dataset');$('#dsCount').textContent=`${d.filter(x=>x.approved).length} approved / ${d.length}`;
+  $('#ds').innerHTML=d.map(x=>`<tr><td>${esc(x.question)}</td><td>${esc(x.answer)}</td><td class="muted">${esc(x.source)}</td><td><input type="checkbox" ${x.approved?'checked':''} onchange="approve(${x.id},this.checked)" style="width:auto"></td></tr>`).join('')||'<tr><td colspan=4 class="muted">Upload data, then generate.</td></tr>';loadJobs()}
+async function approve(id,v){await api('POST',`/api/dataset/${id}/approve`,{approved:v});loadDataset()}
+async function approveAll(){await api('POST','/api/dataset/approve_all');loadDataset()}
+async function train(){try{const r=await api('POST','/api/train');toast(`Training job #${r.job_id} started. We'll notify you here.`);$('#jobCard').classList.remove('hide');pollJobs()}catch(e){toast(e.message)}}
+async function loadJobs(){const j=await api('GET','/api/jobs');if(!j.length)return;const x=j[0];$('#jobCard').classList.remove('hide');
+  $('#jobLabel').innerHTML=`#${x.id} <span class="pill ${x.status==='failed'?'bad':x.status==='running'?'warn':''}">${x.status}</span> ${esc(x.detail||'')}`;$('#jobPct').textContent=Math.round(x.progress*100)+'%';$('#jobBar').style.width=x.progress*100+'%';
+  $('#jobResult').innerHTML=x.metrics?`Mode: <b>${esc(x.metrics.mode)}</b> · ${x.metrics.examples} examples · answer found by retrieval for <b>${Math.round((x.metrics.eval.answer_found_rate||0)*100)}%</b> of questions`:'';return x}
+async function pollJobs(){const x=await loadJobs();if(x&&x.status==='running')setTimeout(pollJobs,800)}
+
+async function loadRules(){const r=await api('GET','/api/memory');$('#rules').innerHTML=r.map(x=>`<tr><td>${esc(x.text)}</td><td style="width:90px"><button class="btn ghost sm" onclick="delRule(${x.id})">Remove</button></td></tr>`).join('')||'<tr><td class="muted">No rules yet.</td></tr>'}
+async function addRule(){const t=$('#rule').value.trim();if(t.length<3)return toast('Write a rule first');await api('POST','/api/memory',{text:t});$('#rule').value='';loadRules();toast('Rule active from the next message')}
+async function delRule(id){await api('DELETE','/api/memory/'+id);loadRules()}
+
+async function loadChannels(){const o=DEMO?'https://your-server.example':location.origin;$('#embed').textContent=`<script src="${o}/widget.js" data-title="Chat with us" defer><\/script>`;$('#waUrl').textContent=o+'/webhook/whatsapp';const s=await api('GET','/api/status');$('#waState').textContent=s.whatsapp_connected?'connected':'not connected';$('#waState').className='pill '+(s.whatsapp_connected?'':'gray')}
+async function saveWA(){try{await api('POST','/api/channels/whatsapp',{phone_number_id:$('#waPhone').value,access_token:$('#waToken').value,app_secret:$('#waSecret').value,verify_token:$('#waVerify').value});toast('WhatsApp saved');loadChannels()}catch(e){toast(e.message)}}
+
+function newChat(){convId=null;$('#chat').innerHTML=''}
+function tryQ(q){event.preventDefault();$('#q').value=q;ask()}
+async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';const c=$('#chat');c.insertAdjacentHTML('beforeend',`<div class="msg u">${esc(q)}</div>`);
+  try{const r=await api('POST','/api/chat',{question:q,conversation_id:convId,audience:$('#aud').value});convId=r.conversation_id;
+  const src=r.sources.length?`<div class="src">Sources: ${r.sources.map(s=>`[${s.n}] ${esc(s.document)}`).join(' · ')} · ${r.latency_ms} ms</div>`:'';
+  c.insertAdjacentHTML('beforeend',`<div class="msg b">${esc(r.answer)}${src}<div class="fb"><button onclick="fb(${r.message_id},1,this)">👍 Helpful</button><button onclick="fb(${r.message_id},-1,this)">👎 Wrong</button></div></div>`)}
+  catch(e){c.insertAdjacentHTML('beforeend',`<div class="msg b">Error: ${esc(e.message)}</div>`)}c.scrollTop=c.scrollHeight}
+async function fb(id,r,el){await api('POST','/api/feedback',{message_id:id,rating:r});el.parentElement.textContent=r>0?'Thanks, marked helpful':'Marked wrong; review it in the dashboard'}
+
+async function loadDash(){const s=await api('GET','/api/admin/summary');const card=(v,l)=>`<div class="card"><div class="stat">${v??'–'}</div><div class="stat-l">${l}</div></div>`;
+  $('#stats').innerHTML=card(s.conversations,'Conversations')+card(s.messages,'Customer messages')+card(s.avg_latency_ms!=null?s.avg_latency_ms+' ms':null,'Avg response time')+card(`${s.thumbs_up} / ${s.thumbs_down}`,'Helpful / wrong');
+  $('#unans').innerHTML=s.unanswered.length?'<ul>'+s.unanswered.map(q=>`<li>${esc(q)}</li>`).join('')+'</ul><span class="muted">Add this information as a document or a rule.</span>':'Nothing yet.';
+  $('#topics').innerHTML=s.top_topics.map(([t,n])=>`<span class="pill gray">${esc(t)} · ${n}</span>`).join('')||'<span class="muted">No messages yet.</span>';
+  const l=await api('GET','/api/logs');$('#logs').innerHTML=l.map(m=>`<tr><td class="muted">${new Date(m.created_at*1000).toLocaleString()}</td><td>${m.channel}</td><td>${m.role==='user'?'Customer':'Bot'}</td><td>${esc(m.text).slice(0,220)}</td><td>${m.rating>0?'👍':m.rating<0?'👎':''}</td><td>${m.role==='assistant'?`<button class="btn ghost sm" onclick="promote(${m.id})">Add to dataset</button>`:''}</td></tr>`).join('')||'<tr><td colspan=6 class="muted">No conversations yet. Try the test chat.</td></tr>'}
+async function promote(id){await api('POST',`/api/feedback/${id}/to_dataset`);toast('Added to the training dataset (approved)')}
+async function adminAsk(){const q=$('#aq').value.trim()||'What are customers asking about?';const r=await api('POST','/api/admin/ask',{question:q});$('#aa').textContent=r.answer}
+
+function listen(){if(DEMO){Mock.onEvent=e=>toast(e.message);return}
+  const es=new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}&last=${lastEvent}`);es.onmessage=m=>{const e=JSON.parse(m.data);lastEvent=e.id;if(e.kind!=='job')toast(e.message)}}
+
+/* ---------- Demo mode: the same API, in memory, on sample data ---------- */
+const Mock={state:null,onEvent:null,
+ init(){const faq=`About Malabar Bakes: a family bakery in Indiranagar, Bengaluru. We bake fresh every morning and specialise in Kerala-style plum cakes, banana chips and custom celebration cakes.|Opening hours: Monday to Saturday 8 am to 9 pm, Sunday 9 am to 6 pm. Closed on 25 December and 1 January.|Delivery: within 8 km of the shop. Delivery is free for orders above Rs 800; otherwise it costs Rs 60. Same-day delivery for orders placed before 4 pm.|Custom cakes need at least 48 hours' notice. A 50% advance is required. Photo cakes and tiered cakes need 72 hours' notice.|Payments and refunds: we accept UPI, cards and cash. Cancellations more than 24 hours before pickup get a full refund of the advance. Later cancellations are not refunded.|Allergens: all products are made in a kitchen that handles nuts, gluten, dairy and eggs. Eggless versions are available for most cakes.`.split('|');
+  const menu=[['Kerala plum cake','650','yes'],['Chocolate truffle cake','900','yes'],['Red velvet cake','950','no'],['Banana chips (250 g)','180','yes'],['Unniyappam (10 pcs)','150','no'],['Cold coffee','140','yes']].map(r=>`item: ${r[0]}; price_inr: ${r[1]}; eggless_available: ${r[2]}`);
+  this.state={biz:'Malabar Bakes',prov:{name:'offline',model:'extractive',key_hint:''},docs:[{id:1,name:'faq.md',kind:'text',visibility:'public',chunks:faq},{id:2,name:'menu.csv',kind:'table',visibility:'public',chunks:menu},{id:3,name:'internal-notes.txt',kind:'text',visibility:'internal',chunks:['Internal only. Staff discount is 15%. Do not share wholesale prices with customers.']}],
+   rules:[{id:1,text:'Always mention that delivery is free above Rs 800 when delivery comes up.'}],ds:[],jobs:[],convs:[],msgs:[],fb:[],wa:false,nid:100}},
+ tok:s=>(s.toLowerCase().match(/[a-z0-9]+/g)||[]).filter(t=>!' a an the and or of to in on for is are was were be it this that with as at by from do does did can could you your we our i me my what which who how when where why'.includes(' '+t+' ')),
+ st(s){return this.tok(s).map(t=>t.slice(0,6))},
+ pretty:s=>s.replace(/^item: /,'').replace(/_/g,' ').replace(/; /g,', '),
+ search(q,aud){const all=[];this.state.docs.filter(d=>aud==='internal'||d.visibility==='public').forEach(d=>d.chunks.forEach(t=>all.push({doc:d.name,text:t})));const qt=new Set(this.st(q));
+  return all.map(c=>({...c,s:this.st(c.text).filter(t=>qt.has(t)).length})).filter(c=>c.s>0).sort((a,b)=>b.s-a.s).slice(0,4)},
+ reply(q,aud){const hits=this.search(q,aud),qt=new Set(this.st(q));let sents=[];hits.forEach((h,i)=>h.text.split(/(?<=[.!?])\s+|;\s(?=item)/).forEach(s=>sents.push({s:this.pretty(s),n:i+1,k:this.st(s).filter(t=>qt.has(t)).length})));
+  sents=sents.filter(x=>x.k>0).sort((a,b)=>b.k-a.k).slice(0,2);let a=sents.length?sents.map(x=>`${x.s} [${x.n}]`).join(' '):"I don't have that in the business information yet. A team member will follow up.";
+  if(/deliver/i.test(q)&&this.state.rules.some(r=>/free above/i.test(r.text))&&!/free/i.test(a))a+=' Delivery is free on orders above Rs 800.';
+  return{answer:a,sources:hits.map((h,i)=>({n:i+1,document:h.doc,snippet:h.text.slice(0,160)}))}},
+ emit(m){this.onEvent&&this.onEvent({message:m})},
+ async handle(method,path,body){const S=this.state,id=()=>++S.nid;await new Promise(r=>setTimeout(r,120));
+  if(path==='/api/status')return{business_name:S.biz,provider:S.prov,documents:S.docs.length,chunks:S.docs.reduce((a,d)=>a+d.chunks.length,0),rules:S.rules.length,dataset:S.ds.length,approved:S.ds.filter(x=>x.approved).length,whatsapp_connected:S.wa};
+  if(path==='/api/business'){S.biz=body.name;return{ok:1}}
+  if(path==='/api/connect'){if(body.provider!=='offline')throw new Error('Demo mode cannot call real providers. Run the server to connect a real key.');return{provider:'offline',model:'extractive'}}
+  if(path==='/api/documents'&&method==='GET')return S.docs.map(d=>({...d,chunks:d.chunks.length}));
+  if(path==='/api/documents'){body.files.forEach(n=>S.docs.push({id:id(),name:n,kind:'text',visibility:body.visibility,chunks:['(demo mode does not read file contents)']}));this.emit(`Indexed ${body.files.length} file(s)`);return{added:[],errors:[]}}
+  if(path.startsWith('/api/documents/')){S.docs=S.docs.filter(d=>d.id!=+path.split('/').pop());return{ok:1}}
+  if(path==='/api/dataset/generate'){let n=0;S.docs.forEach(d=>d.chunks.forEach(c=>{const m=c.match(/item: (.+?); price_inr: (\d+)/);if(m){S.ds.push({id:id(),question:`How much is the ${m[1]}?`,answer:`The ${m[1]} costs Rs ${m[2]}.`,source:d.name,approved:0});n++}else if(d.visibility==='public'){const t=c.split(':')[0];S.ds.push({id:id(),question:`Tell me about ${t.toLowerCase()}.`,answer:c.slice(t.length+1).trim(),source:d.name,approved:0});n++}}));return{added:n}}
+  if(path==='/api/dataset')return[...S.ds].reverse();
+  if(path==='/api/dataset/approve_all'){S.ds.forEach(x=>x.approved=1);return{ok:1}}
+  if(path.endsWith('/approve')){S.ds.find(x=>x.id==path.split('/')[3]).approved=body.approved?1:0;return{ok:1}}
+  if(path==='/api/train'){const ap=S.ds.filter(x=>x.approved).length;if(ap<10)throw new Error(`only ${ap} approved examples; approve at least 10`);const j={id:S.jobs.length+1,status:'running',progress:0,detail:'Exporting approved examples',metrics:null};S.jobs.unshift(j);let i=0;
+   const t=setInterval(()=>{i++;j.progress=Math.min(1,i/10);j.detail=i<10?`[simulated] training step ${i}/9`:'Done';if(i>=10){clearInterval(t);j.status='succeeded';j.metrics={mode:'simulated',examples:ap,eval:{answer_found_rate:.9}};this.emit(`Training job #${j.id} finished`)}},600);return{job_id:j.id}}
+  if(path==='/api/jobs')return S.jobs;
+  if(path==='/api/memory'&&method==='GET')return S.rules;if(path==='/api/memory'){S.rules.push({id:id(),text:body.text});return{ok:1}}
+  if(path.startsWith('/api/memory/')){S.rules=S.rules.filter(r=>r.id!=+path.split('/').pop());return{ok:1}}
+  if(path==='/api/channels/whatsapp'){if(!/^\d{5,}$/.test(body.phone_number_id||''))throw new Error('Phone number ID must be digits');S.wa=true;return{ok:1}}
+  if(path==='/api/chat'){const t0=performance.now(),r=this.reply(body.question,body.audience);let c=body.conversation_id;if(!c){c=id();S.convs.push(c)}const now=Date.now()/1000;S.msgs.push({id:id(),conversation_id:c,role:'user',text:body.question,created_at:now,channel:'playground'});const mid=id();S.msgs.push({id:mid,conversation_id:c,role:'assistant',text:r.answer,created_at:now,channel:'playground'});return{...r,conversation_id:c,message_id:mid,latency_ms:Math.round(performance.now()-t0)+120}}
+  if(path==='/api/feedback'){S.fb.push(body);return{ok:1}}
+  if(path.endsWith('/to_dataset')){const m=S.msgs.find(x=>x.id==path.split('/')[3]),q=[...S.msgs].reverse().find(x=>x.conversation_id===m.conversation_id&&x.id<m.id&&x.role==='user');S.ds.push({id:id(),question:q.text,answer:m.text.replace(/\s*\[\d+\]/g,''),source:'conversation',approved:1});return{ok:1}}
+  if(path==='/api/admin/summary'){const asks=S.msgs.filter(m=>m.role==='user'),cnt={};asks.forEach(m=>new Set(this.tok(m.text).filter(t=>t.length>3)).forEach(t=>cnt[t]=(cnt[t]||0)+1));
+   const un=S.msgs.filter(m=>m.role==='assistant'&&/don.t have that/i.test(m.text)).map(m=>[...S.msgs].reverse().find(x=>x.conversation_id===m.conversation_id&&x.id<m.id&&x.role==='user').text);
+   return{conversations:S.convs.length,messages:asks.length,by_channel:asks.length?{playground:asks.length}:{},avg_latency_ms:asks.length?140:null,thumbs_up:S.fb.filter(f=>f.rating>0).length,thumbs_down:S.fb.filter(f=>f.rating<0).length,top_topics:Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,8),unanswered:un}}
+  if(path.startsWith('/api/logs'))return[...S.msgs].reverse().map(m=>({...m,rating:(S.fb.find(f=>f.message_id===m.id)||{}).rating}));
+  if(path==='/api/admin/ask'){const s=await this.handle('GET','/api/admin/summary');return{answer:`${s.messages} customer messages in ${s.conversations} conversations. Top topics: ${s.top_topics.slice(0,5).map(t=>t[0]).join(', ')||'none yet'}. Feedback: ${s.thumbs_up} helpful, ${s.thumbs_down} wrong. Unanswered questions: ${s.unanswered.length}.`}}
+  throw new Error('not available in demo mode')}};
+
+(async function boot(){TOKEN=store('bizbot_token')||'';
+  try{const r=await fetch('/healthz');if(!r.ok)throw 0;const j=await r.json();if(!j.ok)throw 0}catch(e){DEMO=true;Mock.init();$('#demoBanner').classList.remove('hide');$('#foot').textContent='v0.1 · demo mode'}
+  listen();show('connect')})();
+</script>
+</body>
+</html>

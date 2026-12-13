@@ -1,0 +1,10 @@
+fastapi==0.168.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.32
+sse-starlette==3.4.11
+httpx==0.29.0
+cryptography==50.0.1
+pypdf==6.17.0
+python-docx==1.2.0
+openpyxl==3.1.5
+pytest==9.1.1
